@@ -7,17 +7,22 @@ const repo = 'Qwen/Qwen2.5-0.5B-Instruct-GGUF'
 mkdirSync('data', { recursive: true })
 const path = 'data/' + file
 if (!existsSync(path)) {
-  const meta = await fetch('https://huggingface.co/api/models/' + repo + '?blobs=true')
-  if (!meta.ok) throw Error('Model metadata unavailable ' + meta.status)
-  const {sha, siblings} = await meta.json()
-  const {lfs} = siblings.find(s => s.rfilename === file)
+  const sha = '9217f5db79a29953eb74d5343926648285ec7e67'
+  const checksum = '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db'
   const response = await fetch('https://huggingface.co/' + repo + '/resolve/' + sha + '/' + file)
   if (!response.ok) throw Error('Model download failed ' + response.status)
   const hash = createHash('sha256')
-  await pipeline(response.body, async function* (chunks) {
-    for await (const chunk of chunks) { hash.update(chunk); yield chunk }
-  }, createWriteStream(path + '.part'))
-  if (hash.digest('hex') !== lfs.sha256) throw Error('Model checksum mismatch')
+  await pipeline(
+    response.body,
+    async function* (chunks) {
+      for await (const chunk of chunks) {
+        hash.update(chunk)
+        yield chunk
+      }
+    },
+    createWriteStream(path + '.part'),
+  )
+  if (hash.digest('hex') !== checksum) throw Error('Model checksum mismatch')
   renameSync(path + '.part', path)
-  console.log('Verified', path, sha, lfs.sha256)
+  console.log('Verified', path, sha, checksum)
 }

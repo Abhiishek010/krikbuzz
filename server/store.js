@@ -3,7 +3,9 @@ import { bucket, deliver, market, points } from '../game.js'
 import { lines, highlights } from './facts.js'
 
 export const interval = 2500
-export const fail = (status,message) => { throw Object.assign(new Error(message),{status}) }
+export const fail = (status, message) => {
+  throw Object.assign(new Error(message), { status })
+}
 export function openStore(path) {
   const db = new DatabaseSync(path)
   db.exec(`
@@ -23,83 +25,122 @@ export function openStore(path) {
   `)
   const statements = new Map()
   function sql(q) {
-    if (!statements.has(q)) statements.set(q,db.prepare(q))
+    if (!statements.has(q)) statements.set(q, db.prepare(q))
     return statements.get(q)
   }
   function write(fn) {
     db.exec('BEGIN IMMEDIATE')
     try {
-      const result=fn()
+      const result = fn()
       db.exec('COMMIT')
       return result
-    } catch(e) { db.exec('ROLLBACK'); throw e }
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
   }
-  const last = () => JSON.parse(sql('SELECT json FROM balls ORDER BY seq DESC LIMIT 1').get()?.json ?? 'null')
-  const after = seq => sql('SELECT json FROM balls WHERE seq>? ORDER BY seq').all(seq).map(r=>JSON.parse(r.json))
-  const round = (n=last().round) => sql('SELECT json FROM balls WHERE round=? ORDER BY seq').all(n).map(r=>JSON.parse(r.json))
-  function add(prev,outcome,time) {
-    const b=deliver(prev,outcome,time)
-    b.commentary=lines(b)[b.seq%3]
-    if (b.inningsEnd) b.highlights=highlights([...round(b.round).filter(x=>x.innings===b.innings),b])
-    sql('INSERT INTO balls VALUES (?,?,?,?)').run(b.seq,b.round,b.innings,JSON.stringify(b))
+  const last = () =>
+    JSON.parse(sql('SELECT json FROM balls ORDER BY seq DESC LIMIT 1').get()?.json ?? 'null')
+  const after = (seq) =>
+    sql('SELECT json FROM balls WHERE seq>? ORDER BY seq')
+      .all(seq)
+      .map((r) => JSON.parse(r.json))
+  const round = (n = last().round) =>
+    sql('SELECT json FROM balls WHERE round=? ORDER BY seq')
+      .all(n)
+      .map((r) => JSON.parse(r.json))
+  function add(prev, outcome, time) {
+    const b = deliver(prev, outcome, time)
+    const choices = lines(b)
+    b.commentary = choices[b.seq % choices.length]
+    if (b.inningsEnd)
+      b.highlights = highlights([...round(b.round).filter((x) => x.innings === b.innings), b])
+    sql('INSERT INTO balls VALUES (?,?,?,?)').run(b.seq, b.round, b.innings, JSON.stringify(b))
     if (b.overEnd || b.inningsEnd) {
-      const actual=bucket(b.overRuns)
-      for (const guess of ['0-5','6-10','11+']) {
-        sql('UPDATE picks SET points=?,actual=? WHERE round=? AND innings=? AND over=? AND bucket=?')
-          .run(points(guess,actual),actual,b.round,b.innings,b.over,guess)
+      const actual = bucket(b.overRuns)
+      for (const guess of ['0-5', '6-10', '11+']) {
+        sql(
+          'UPDATE picks SET points=?,actual=? WHERE round=? AND innings=? AND over=? AND bucket=?',
+        ).run(points(guess, actual), actual, b.round, b.innings, b.over, guess)
       }
-      if (b.inningsEnd) sql('DELETE FROM picks WHERE round=? AND innings=? AND points IS NULL').run(b.round,b.innings)
+      if (b.inningsEnd)
+        sql('DELETE FROM picks WHERE round=? AND innings=? AND points IS NULL').run(b.round, b.innings)
     }
     return b
   }
   // Bootstrap a whole first innings and part of the chase from real deliveries.
-  write(()=>{
+  write(() => {
     if (last()) return
-    const start=Date.now()-192*interval
-    let seed=71, b
-    const outcomes=[0,0,0,0,1,1,1,1,1,1,2,2,4,4,6,'W','Wd']
-    for(let i=1;i<=192;i++) {
-      seed=seed*16807%2147483647
-      const result=i%17===0?'W':outcomes[seed%15]
-      b=add(b,result,start+i*interval)
+    const start = Date.now() - 192 * interval
+    let seed = 71,
+      b
+    const outcomes = [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 4, 4, 6]
+    for (let i = 1; i <= 192; i++) {
+      seed = (seed * 16807) % 2147483647
+      const result = i % 17 === 0 ? 'W' : outcomes[seed % 15]
+      b = add(b, result, start + i * interval)
     }
   })
-  function tick(force=false,outcome) {
-    return write(()=>{
-      const prev=last(), time=Date.now()
-      if (!force && time-prev.time<interval) return
-      return add(prev,outcome,time)
+  function tick(force = false, outcome) {
+    return write(() => {
+      const prev = last(),
+        time = Date.now()
+      if (!force && time - prev.time < interval) return
+      return add(prev, outcome, time)
     })
   }
-  function pick(user,{round,innings,over,bucket:guess}) {
-    if (!['0-5','6-10','11+'].includes(guess) || !Number.isInteger(over) || ![1,2].includes(innings)) fail(400,'Invalid prediction.')
-    return write(()=>{
-      const m=market(last())
-      if ((round!=null && round!==m.round) || innings!==m.innings || over!==m.over) fail(409,'Predictions have closed for that over.')
-      if (!sql('INSERT OR IGNORE INTO picks VALUES (?,?,?,?,?,NULL,NULL)').run(user,m.round,innings,over,guess).changes)
-        fail(409,'You have already predicted this over.')
-      return {...m,bucket:guess,points:null}
+  function pick(user, { round, innings, over, bucket: guess }) {
+    if (!['0-5', '6-10', '11+'].includes(guess) || !Number.isInteger(over) || ![1, 2].includes(innings))
+      fail(400, 'Invalid prediction.')
+    return write(() => {
+      const m = market(last())
+      if ((round != null && round !== m.round) || innings !== m.innings || over !== m.over)
+        fail(409, 'Predictions have closed for that over.')
+      if (
+        !sql('INSERT OR IGNORE INTO picks VALUES (?,?,?,?,?,NULL,NULL)').run(
+          user,
+          m.round,
+          innings,
+          over,
+          guess,
+        ).changes
+      )
+        fail(409, 'You have already predicted this over.')
+      return { ...m, bucket: guess, points: null }
     })
   }
-  const board = () => sql(`SELECT users.id, name, COALESCE(sum(points),0) points, count(points) played,
+  const board = () =>
+    sql(`SELECT users.id, name, COALESCE(sum(points),0) points, count(points) played,
     sum(CASE WHEN points=10 THEN 1 ELSE 0 END) hits FROM picks JOIN users ON users.id=picks.user
     GROUP BY user ORDER BY points DESC,hits DESC, users.id LIMIT 100`).all()
-  const picks = id => sql('SELECT round,innings,over,bucket,points,actual FROM picks WHERE user=? ORDER BY round DESC,innings DESC,over DESC LIMIT 30').all(id)
-  const chat = () => sql('SELECT chat.id, name, time, text FROM chat JOIN users ON users.id=user ORDER BY chat.id DESC LIMIT 50').all().reverse()
+  const picks = (id) =>
+    sql(
+      'SELECT round,innings,over,bucket,points,actual FROM picks WHERE user=? ORDER BY round DESC,innings DESC,over DESC LIMIT 30',
+    ).all(id)
+  const chat = () =>
+    sql(
+      'SELECT chat.id, name, time, text FROM chat JOIN users ON users.id=user ORDER BY chat.id DESC LIMIT 50',
+    )
+      .all()
+      .reverse()
   function checkRate(id) {
-    if(sql('SELECT count(*) n FROM chat WHERE user=? AND time>?').get(id,Date.now()-10000).n>=5)
-      fail(429,'Five messages per ten seconds. Try again shortly.')
+    if (sql('SELECT count(*) n FROM chat WHERE user=? AND time>?').get(id, Date.now() - 10000).n >= 5)
+      fail(429, 'Five messages per ten seconds. Try again shortly.')
   }
-  function post(user,text) {
-    return write(()=>{
+  function post(user, text) {
+    return write(() => {
       checkRate(user.id)
-      const time=Date.now()
-      const {lastInsertRowid:id}=sql('INSERT INTO chat(user,time,text) VALUES(?,?,?)').run(user.id,time,text)
-      return {type:'chat',id,time,name:user.name,text}
+      const time = Date.now()
+      const { lastInsertRowid: id } = sql('INSERT INTO chat(user,time,text) VALUES(?,?,?)').run(
+        user.id,
+        time,
+        text,
+      )
+      return { type: 'chat', id, time, name: user.name, text }
     })
   }
-  function enrich(seq,fields) {
-    sql('UPDATE balls SET json=json_patch(json,?) WHERE seq=?').run(JSON.stringify(fields),seq)
+  function enrich(seq, fields) {
+    sql('UPDATE balls SET json=json_patch(json,?) WHERE seq=?').run(JSON.stringify(fields), seq)
   }
-  return {db,sql,write,last,after,round,tick,pick,picks,board,chat,checkRate,post,enrich}
+  return { db, sql, write, last, after, round, tick, pick, picks, board, chat, checkRate, post, enrich }
 }

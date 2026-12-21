@@ -10,6 +10,7 @@
     "build": "node build.js",
     "model": "node server/download.js",
     "check:ai": "node test/model.js",
+    "test:cluster": "node test/cluster.js",
     "dev": "npm run build && npm start",
     "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node --test test/*.test.js",
@@ -29,5 +30,8 @@
     "sharp": "^0.35.6",
     "web-push": "^4.0.0",
     "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
   }
 }
