@@ -22,7 +22,9 @@ export async function createApp(env = process.env) {
     next()
   })
   app.use(express.json({ limit: '8kb' }))
-  app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
+  app.get('/api/health', (req, res) =>
+    res.set('X-Krikbuzz-Time', String(Date.now())).json({ status: 'ok' }),
+  )
   const user = await auth(app, store, env)
   const io = await hub(server, store, env.REDIS_URL)
   const ai = intelligence(env)

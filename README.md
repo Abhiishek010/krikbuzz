@@ -1,0 +1,99 @@
+# Krikbuzz Live
+
+A phone-first cricket match centre for the looping `demo` fixture. Australia bat first at a simulated Wankhede Stadium. India chase. Select any delivery, over or scoring shot to rewind. Every number on the screen then reflects the match at that delivery. Return with **Go live**.
+
+[Judging walkthrough](docs/walkthrough.md) · [Artwork and prompts](docs/artwork.md)
+
+## Run locally
+
+Use Node 24 with npm. The current workspace already has the packages and the local model.
+
+```sh
+npm ci --ignore-scripts
+npm run model
+npm run dev
+```
+
+Open [127.0.0.1:3000](http://127.0.0.1:3000). The dev command builds once and starts the API, WebSocket hub and web client on one port. Run `npm run build` after changing client files and restart the process after backend changes. Production uses `npm run build` followed by `npm start`.
+
+- The first model download needs about 491 MB. The native runtime also downloads hardware-specific binaries during npm installation. The download script checks the pinned Qwen2.5 0.5B Instruct GGUF SHA-256 before installation. The server logs **Qwen ready** once the CPU worker starts. Allow for the native runtime's memory use when choosing a host.
+- Users, hashed sessions, deliveries, predictions, chat, VAPID keys and push subscriptions live in `data/live.sqlite`. Keep the directory persistent and out of version control. Node 24 may report that its built-in SQLite API is experimental.
+- The model weights and local database are ignored by Git. A fresh clone needs the model step or a configured provider. Without either, the score keeps moving with deterministic commentary, rule-based moderation and database answers. Check `matches[0].ai` on `GET /api/matches` for `local`, `hosted` or `fallback`.
+- A fresh database starts with 192 synthetic deliveries and an active chase. The simulator appends roughly every 2.5 seconds. Sequence numbers continue across innings, restarts and rounds. The UI keeps the current round. The API retains the complete history.
+
+## Accounts and configuration
+
+Sign up in the app with an email, display name and password of at least eight characters. Every public signup gets the fan role. Passwords use salted scrypt. Opaque random bearer tokens expire after seven days. Only token digests are stored server-side. The browser stores a token locally. Use a trusted device and sign out after a demo.
+
+Copy `.env.example` to `.env` for optional overrides. Never commit the file.
+
+| Setting | Use |
+| --- | --- |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Bootstrap a new admin before first login with an unused email and a password of at least 12 characters. Existing accounts are never promoted or reset on startup. |
+| `DB_PATH`, `PORT`, `HOST` | Defaults are `data/live.sqlite`, 3000 and loopback. Set `HOST=0.0.0.0` behind a production proxy. |
+| `MODEL_PATH` | Local model file. Default comes from `npm run model`. |
+| `AI_URL`, `AI_MODEL`, `AI_KEY` | Optional OpenAI-compatible full chat completions endpoint, model ID and key. Takes precedence over local inference. Only enable if permitted to send questions, chat text and match facts to that provider. |
+| `REDIS_URL` | Optional dedicated Redis broker for multiple processes sharing the same SQLite file on one machine. |
+| `VAPID_SUBJECT` | Set a real contact mailto URI before enabling production push. |
+
+## API contract
+
+All JSON requests use `Content-Type: application/json`. Authenticated requests include `Authorization: Bearer <token>`. Routes starting with `…` below expand to `/api/matches/demo`.
+
+| Method and route | Inputs and response |
+| --- | --- |
+| GET /api/health | `{"status":"ok"}` |
+| POST /api/auth/signup | `{email,password,name}` returns `{token,user}` |
+| POST /api/auth/login | `{email,password}` returns `{token,user}` |
+| POST /api/auth/logout | Revokes the current bearer token |
+| GET /api/matches | `{matches}` including the latest sequence, score, innings, over and nextPrediction |
+| GET …/snapshot | Current round, last 50 chat messages, leaderboard and AI status |
+| GET …/balls?since=192 | `{balls}` strictly after the supplied sequence in ascending order. Omitted cursor starts at zero. |
+| WS /ws?matchId=demo&since=192 | One JSON frame per delivery with type `ball`, integer `seq`, millisecond `time`, `score` and delivery details. Separate `ready`, `commentary`, `leaderboard` and `chat` frames. |
+| POST …/predictions | Fan token and `{innings,over,bucket}`. Use one-based numbers from `nextPrediction`. Optional `round` guards against stale submissions. Buckets are `0-5`, `6-10`, `11+`. |
+| GET …/predictions | Authenticated fan's latest predictions and settlements |
+| GET …/leaderboard | `{leaderboard}` sorted by points, exact hits, then user ID. Top 100 across demo rounds. |
+| POST …/chat | Token and `{text}`. Returns 422 for abuse and 429 after five accepted messages in the last ten seconds. |
+| GET …/chat | `{messages}` with the latest 50 messages |
+| POST …/ask | `{question}` returns `{answer,seq,source}`. Read-only and public. |
+| POST …/simulate | Admin token only. Appends one delivery and restarts the normal interval. |
+
+Over 1 ball 1 is displayed as 0.1. Wides and no-balls cost a single extra without advancing the legal count. A wicket is a legal dismissal in this simplified simulator. There are no byes, free hits, combined no-ball and bat runs, or run-outs. A chase ends on the winning run. The simulator ends each innings at 120 legal balls or 10 wickets if still in progress.
+
+## Verification
+
+```sh
+npm test
+npm run check:ai
+npm run load
+```
+
+The first suite covers cricket scoring, role enforcement, replay during ongoing writes, duplicate predictions, settlement, abuse, throttling and grounded answers. The AI smoke test requires the downloaded local model. The standalone load test starts an isolated in-memory server. These PowerShell commands test the running instance including inference.
+
+```powershell
+$env:BASE_URL = 'http://127.0.0.1:3000'
+npm run load
+Remove-Item Env:BASE_URL
+```
+
+For an authorized deployed endpoint use its HTTPS origin. The test checks continuous sequence order on 50 sockets, disconnects one fan for two balls and verifies replay before the next live delivery. After all 50 receive each sampled ball, the test requests the uncached health endpoint and compares its `X-Krikbuzz-Time` header with the delivery timestamp. Both timestamps come from the server. This includes the return request, so it gives an upper bound on delivery to the slowest client. It excludes browser rendering and fails at 1,000 ms. Keep clocks synchronized across backend hosts if you change the single-host deployment.
+
+## Deployment
+
+Use an always-running Node service or the included Dockerfile, with WebSocket upgrades on `/ws`, HTTPS, a persistent writable `/app/data` volume and a health check on `/api/health`. The model must be present in that volume or configured through the hosted adapter. The application needs a long-lived process for simulation. Sleeping services interrupt the match.
+
+For a local two-hub deployment with Docker Compose, use available ports 3000 and 3001. Both services mount a shared named volume.
+
+```sh
+docker compose build
+docker compose run --rm --no-deps first npm run model
+docker compose up
+```
+
+Open both ports and post a chat on one. To run the automated two-hub integration test separately, set `REDIS_URL` to a dedicated, reachable test broker and run `npm run test:cluster`. The test uses a temporary shared database. Use a separate broker because hubs in this project share one demo channel.
+
+A public deployment still needs a hosting destination, TLS and storage. For a public event, configure proxy-aware rate limiting, monitor inference capacity and storage growth, and retain the SQLite WAL with the database during backups. Avoid sharing a WAL database across hosts over network storage.
+
+## Browser features
+
+The service worker caches the shell. The client stores the latest round locally so the scorecard, highlights and shot map can be read after a successful visit. Wicket notifications are opt-in via the bell. Web Push requires a compatible push service and HTTPS or localhost. Voice input uses the browser's speech recognition API with English (India). Where supported, the microphone fills an editable question before submission. Browser speech services may use a network connection. Typed questions work independently.

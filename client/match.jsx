@@ -80,7 +80,8 @@ function Wagon({ inn, rewind }) {
                   'Replay ' +
                   b.batter +
                   ', ' +
-                  runLabel(b.runs) + ' ' +
+                  runLabel(b.runs) +
+                  ' ' +
                   b.shot.sector +
                   ' at ' +
                   (b.over - 1) +
