@@ -1,0 +1,33 @@
+{
+  "name": "krikbuzz-live",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.js",
+    "model": "node server/download.js",
+    "check:ai": "node test/model.js",
+    "dev": "npm run build && npm start",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --test test/*.test.js",
+    "load": "node test/load.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "express": "^5.3.0",
+    "flag-icons": "^7.9.0",
+    "lucide-react": "^1.94.0",
+    "node-llama-cpp": "^3.22.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "redis": "^6.4.0",
+    "sharp": "^0.35.6",
+    "web-push": "^4.0.0",
+    "ws": "^8.23.4"
+  }
+}
