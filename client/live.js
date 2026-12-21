@@ -24,8 +24,15 @@ export async function api(path, body, method = body ? 'POST' : 'GET') {
   })
   if (response.status === 204) return {}
   const data = await response.json()
-  if (response.status === 401 && token) window.dispatchEvent(new Event('expired'))
-  if (!response.ok) throw Error(data.error || 'Could not reach the match.')
+  if (
+    response.status === 401 &&
+    token &&
+    token === saved('session')?.token &&
+    path !== '/api/auth/login'
+  )
+    window.dispatchEvent(new Event('expired'))
+  if (!response.ok)
+    throw Object.assign(Error(data.error || 'Could not reach the match.'), { status: response.status })
   return data
 }
 export function useLive(notice) {

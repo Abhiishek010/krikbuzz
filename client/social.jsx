@@ -43,8 +43,23 @@ export function Modal({ children, title, icon, close }) {
   )
 }
 export function Auth({ close, success }) {
-  const [signup, setSignup] = useState(false),
-    [error, setError] = useState(''),
+  const [signup, setSignup] = useState(false)
+  return (
+    <Modal
+      title={signup ? 'Create an account' : 'Sign in'}
+      close={close}
+      icon={<img width="34" alt="" src="/mark.svg" />}
+    >
+      <p>Make predictions, earn points and join fan chat.</p>
+      <LoginForm key={String(signup)} signup={signup} success={success} />
+      <button className="link" onClick={() => setSignup(!signup)}>
+        {signup ? 'Already a fan? Sign in' : 'New to Krikbuzz? Create account'}
+      </button>
+    </Modal>
+  )
+}
+export function LoginForm({ signup = false, success }) {
+  const [error, setError] = useState(''),
     [loading, setLoading] = useState(false)
   async function submit(e) {
     e.preventDefault()
@@ -63,50 +78,34 @@ export function Auth({ close, success }) {
     }
   }
   return (
-    <Modal
-      title={signup ? 'Create an account' : 'Sign in'}
-      close={close}
-      icon={<img width="34" alt="" src="/mark.svg" />}
-    >
-      <p>Make predictions, earn points and join fan chat.</p>
-      <form className="auth" onSubmit={submit}>
-        {signup && (
-          <label>
-            Display name
-            <input name="name" required maxLength={40} autoComplete="nickname" />
-          </label>
-        )}
+    <form className="auth" onSubmit={submit}>
+      {signup && (
         <label>
-          Email
-          <input type="email" name="email" required autoComplete="email" />
+          Display name
+          <input name="name" required maxLength={40} autoComplete="nickname" />
         </label>
-        <label>
-          Password
-          <input
-            type="password"
-            name="password"
-            placeholder="At least 8 characters"
-            minLength={8}
-            maxLength={256}
-            required
-            autoComplete={signup ? 'new-password' : 'current-password'}
-          />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={loading}>
-          {loading ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}
-        </button>
-      </form>
-      <button
-        className="link"
-        onClick={() => {
-          setSignup(!signup)
-          setError('')
-        }}
-      >
-        {signup ? 'Already a fan? Sign in' : 'New to Krikbuzz? Create account'}
+      )}
+      <label>
+        Email
+        <input type="email" name="email" required autoComplete="email" />
+      </label>
+      <label>
+        Password
+        <input
+          type="password"
+          name="password"
+          placeholder="At least 8 characters"
+          minLength={8}
+          maxLength={256}
+          required
+          autoComplete={signup ? 'new-password' : 'current-password'}
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <button className="primary" disabled={loading}>
+        {loading ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}
       </button>
-    </Modal>
+    </form>
   )
 }
 export function Predict({ ball, user, login, notice, picks, refresh, online, open }) {

@@ -8,6 +8,10 @@
 4. Ask “Who’s the top scorer?” Compare the answer with the batting tables for both innings and note the delivery number. Then ask “Who will win tomorrow?” Show the refusal. For a wicket or boundary, jump directly to it in **Highlights**.
 5. In a browser with offline emulation, disconnect for 10 seconds and reload the scorecard. Reconnect to see the missed-delivery recap. Finish with the load test on the same running service. Avoid publicly displaying secrets, session tokens or the browser storage panel.
 
+## Demonstrate the admin role
+
+Open `/admin` in a separate browser profile so the fan session stays independent. Sign in as the configured admin. Keep the fan’s Match Centre visible next to the panel. Choose **Simulate next ball** once. Read the sequence in the confirmation and locate the same delivery in the log with the **Admin** label. Show that the score changes for the fan and the next automatic delivery follows normally. The simulator chooses the outcome. The administrator cannot override a prediction result.
+
 ## How does a reconnecting fan catch up?
 
 The ball log is the authority. Each row has one increasing integer sequence across every round of the demo. A transaction commits the delivery and any settlement before fan-out. A client starts with the latest round and reconnects with the last applied sequence. The hub reads rows strictly above that cursor in order, at most 128 per pass. It yields to other clients between pages and pauses when the send buffer builds up.

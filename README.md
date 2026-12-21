@@ -36,6 +36,14 @@ Copy `.env.example` to `.env` for optional overrides. Never commit the file.
 | `REDIS_URL` | Optional dedicated Redis broker for multiple processes sharing the same SQLite file on one machine. |
 | `VAPID_SUBJECT` | Set a real contact mailto URI before enabling production push. |
 
+## Admin panel
+
+Open [Admin sign in](http://127.0.0.1:3000/admin) or use the link in the Match Centre footer when signed out. An admin who signs in on the main page can also choose the shield in the header or **Open admin panel** in the profile. The panel uses the same session as the fan site. Set the two admin variables in your private `.env` before starting a fresh installation. Public registration always creates a fan.
+
+**Simulate next ball** sends one random delivery through the same database transaction, WebSocket, prediction settlement, push and commentary flow used by the automatic simulator. The log marks manually triggered deliveries as **Admin**. The clock continues running. The panel does not offer a pause, score override or choice of outcome.
+
+The panel shows the current score, the last six deliveries of this round, sockets on the serving hub (including the admin tab), accepted chat messages over the past minute, AI mode, Redis connection state and aggregate predictions for the next open over. Counts refresh every 2.5 seconds. The API verifies the role from the database for every protected request. No credentials are built into the client.
+
 ## API contract
 
 All JSON requests use `Content-Type: application/json`. Authenticated requests include `Authorization: Bearer <token>`. Routes starting with `…` below expand to `/api/matches/demo`.
@@ -56,7 +64,8 @@ All JSON requests use `Content-Type: application/json`. Authenticated requests i
 | POST …/chat | Token and `{text}`. Returns 422 for abuse and 429 after five accepted messages in the last ten seconds. |
 | GET …/chat | `{messages}` with the latest 50 messages |
 | POST …/ask | `{question}` returns `{answer,seq,source}`. Read-only and public. |
-| POST …/simulate | Admin token only. Appends one delivery and restarts the normal interval. |
+| GET …/admin | Admin token only. Returns live service status, activity and next-over prediction counts. |
+| POST …/simulate | Admin token only. Appends one random delivery with `manual: true` and restarts the normal interval. |
 
 Over 1 ball 1 is displayed as 0.1. Wides and no-balls cost a single extra without advancing the legal count. A wicket is a legal dismissal in this simplified simulator. There are no byes, free hits, combined no-ball and bat runs, or run-outs. A chase ends on the winning run. The simulator ends each innings at 120 legal balls or 10 wickets if still in progress.
 

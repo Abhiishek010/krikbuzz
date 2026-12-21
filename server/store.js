@@ -20,6 +20,7 @@ export function openStore(path) {
     CREATE INDEX IF NOT EXISTS settlement ON picks(round,innings,over);
     CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY, user INTEGER REFERENCES users, time INTEGER, text TEXT);
     CREATE INDEX IF NOT EXISTS throttle ON chat(user,time);
+    CREATE INDEX IF NOT EXISTS recent_chat ON chat(time);
     CREATE TABLE IF NOT EXISTS subscriptions(endpoint TEXT PRIMARY KEY, json TEXT);
     CREATE TABLE IF NOT EXISTS config(key TEXT PRIMARY KEY, value TEXT);
   `)
@@ -49,8 +50,9 @@ export function openStore(path) {
     sql('SELECT json FROM balls WHERE round=? ORDER BY seq')
       .all(n)
       .map((r) => JSON.parse(r.json))
-  function add(prev, outcome, time) {
+  function add(prev, outcome, time, manual = false) {
     const b = deliver(prev, outcome, time)
+    if (manual) b.manual = true
     const choices = lines(b)
     b.commentary = choices[b.seq % choices.length]
     if (b.inningsEnd)
@@ -86,7 +88,7 @@ export function openStore(path) {
       const prev = last(),
         time = Date.now()
       if (!force && time - prev.time < interval) return
-      return add(prev, outcome, time)
+      return add(prev, outcome, time, force)
     })
   }
   function pick(user, { round, innings, over, bucket: guess }) {
@@ -142,5 +144,32 @@ export function openStore(path) {
   function enrich(seq, fields) {
     sql('UPDATE balls SET json=json_patch(json,?) WHERE seq=?').run(JSON.stringify(fields), seq)
   }
-  return { db, sql, write, last, after, round, tick, pick, picks, board, chat, checkRate, post, enrich }
+  function activity() {
+    const next = market(last())
+    const counts = sql(
+      'SELECT bucket, count(*) AS votes FROM picks WHERE round=? AND innings=? AND over=? GROUP BY bucket',
+    ).all(next.round, next.innings, next.over)
+    return {
+      next,
+      votes: Object.fromEntries(counts.map((row) => [row.bucket, row.votes])),
+      messages: sql('SELECT count(*) AS n FROM chat WHERE time>?').get(Date.now() - 60000).n,
+    }
+  }
+  return {
+    db,
+    sql,
+    write,
+    last,
+    after,
+    round,
+    tick,
+    pick,
+    picks,
+    board,
+    chat,
+    checkRate,
+    post,
+    enrich,
+    activity,
+  }
 }

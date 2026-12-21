@@ -105,6 +105,14 @@ export async function hub(server, store, url) {
   }, 15000)
   return {
     publish,
+    status: () => ({
+      connections: sockets.clients.size,
+      broker: !url
+        ? 'Single hub'
+        : publisher.isReady && subscriber.isReady
+          ? 'Redis connected'
+          : 'Redis reconnecting',
+    }),
     close() {
       clearInterval(heartbeat)
       clearInterval(resync)

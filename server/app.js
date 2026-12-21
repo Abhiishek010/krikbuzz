@@ -1,6 +1,6 @@
 import express from 'express'
 import { createServer } from 'node:http'
-import { openStore, fail } from './store.js'
+import { openStore, fail, interval } from './store.js'
 import { auth, field, limit } from './auth.js'
 import { intelligence } from './ai.js'
 import { notifications } from './push.js'
@@ -97,10 +97,22 @@ export async function createApp(env = process.env) {
       balls = store.round()
     res.json({ ...(await ai.ask(question, balls)), seq: balls.at(-1).seq })
   })
-  api.post('/simulate', user, (req, res) => {
+  const admin = (req, res, next) => {
     if (req.user.role !== 'admin') fail(403, 'Administrator access required.')
+    next()
+  }
+  api.get('/admin', user, admin, (req, res) => {
+    res.json({
+      ...store.activity(),
+      ...io.status(),
+      ai: ai.status(),
+      intervalMs: env.PAUSE === '1' ? null : interval,
+    })
+  })
+  api.post('/simulate', user, admin, (req, res) => {
     res.json({ ball: step(true) })
   })
+  app.get('/admin', (req, res) => res.sendFile('index.html', { root: 'dist' }))
   app.use(express.static('dist'))
   app.use((req, res) => res.status(404).json({ error: 'Not found.' }))
   app.use((e, req, res, next) => {

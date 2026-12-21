@@ -13,11 +13,13 @@ import {
   MessagesSquare,
   Target,
   WifiOff,
+  ShieldCheck,
 } from 'lucide-react'
 import { api, useLive, togglePush, saved, save } from './live'
 import { Hero, Match } from './match'
 import { Predict, Chat, Modal, Auth, Ask, Board } from './social'
 import './styles.css'
+import { Admin } from './admin'
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(console.warn)
 function App() {
@@ -80,12 +82,22 @@ function App() {
       identify(null)
       notice('Session expired. Sign in again.')
     }
+    function changed(event) {
+      if (event.key !== 'session') return
+      setSession(saved('session'))
+      setPicks([])
+      close()
+    }
     addEventListener('expired', expired)
+    addEventListener('storage', changed)
     navigator.serviceWorker?.ready
       .then((reg) => reg.pushManager?.getSubscription())
       .then((s) => setAlerts(!!s))
       .catch(() => {})
-    return () => removeEventListener('expired', expired)
+    return () => {
+      removeEventListener('expired', expired)
+      removeEventListener('storage', changed)
+    }
   }, [])
   useEffect(() => {
     if (user) refresh()
@@ -124,6 +136,16 @@ function App() {
             ))}
           </nav>
           <div className="tools">
+            {user?.role === 'admin' && (
+              <a
+                className="icon admin-entry"
+                href="/admin"
+                aria-label="Admin panel"
+                title="Admin panel"
+              >
+                <ShieldCheck />
+              </a>
+            )}
             <button
               className="icon theme"
               aria-label={dark ? 'Light theme' : 'Dark theme'}
@@ -203,7 +225,15 @@ function App() {
             )}
           </section>
         )}
-        <footer>Krikbuzz Live · Simulated T20 match</footer>
+        <footer>
+          Krikbuzz Live · Simulated T20 match
+          {(!user || user.role === 'admin') && (
+            <>
+              {' '}
+              · <a href="/admin">{user ? 'Admin panel' : 'Admin sign in'}</a>
+            </>
+          )}
+        </footer>
       </main>
       <nav className="mobileNav" aria-label="Mobile navigation">
         {[
@@ -262,6 +292,12 @@ function App() {
           <p>
             {user.email} · {user.role}
           </p>
+          {user.role === 'admin' && (
+            <a className="primary admin-entry" href="/admin">
+              <ShieldCheck />
+              Open admin panel
+            </a>
+          )}
           <Board rows={board.filter((r) => r.id === user.id)} user={user} picks={picks} />
           <button
             className="link"
@@ -305,4 +341,6 @@ function App() {
     </>
   )
 }
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(
+  location.pathname.replace(/\/$/, '') === '/admin' ? <Admin /> : <App />,
+)
