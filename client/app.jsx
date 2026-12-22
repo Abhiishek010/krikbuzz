@@ -15,11 +15,12 @@ import {
   WifiOff,
   ShieldCheck,
 } from 'lucide-react'
-import { api, useLive, togglePush, saved, save } from './live'
+import { api, useLive, togglePush, saved, save, matchHref, pushEnabled } from './live'
 import { Hero, Match } from './match'
 import { Predict, Chat, Modal, Auth, Ask, Board } from './social'
 import './styles.css'
 import { Admin } from './admin'
+import { MatchStrip } from './fixtures'
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(console.warn)
 function App() {
@@ -30,7 +31,7 @@ function App() {
     setToast(message)
     timer.current = setTimeout(() => setToast(''), 4800)
   }
-  const { balls, chat, board, status } = useLive(notice)
+  const { balls, chat, board, status, matches } = useLive(notice)
   const [dark, theme] = useState(() => saved('dark', false)),
     [modal, open] = useState(''),
     [tab, setTab] = useState('Commentary')
@@ -90,9 +91,8 @@ function App() {
     }
     addEventListener('expired', expired)
     addEventListener('storage', changed)
-    navigator.serviceWorker?.ready
-      .then((reg) => reg.pushManager?.getSubscription())
-      .then((s) => setAlerts(!!s))
+    pushEnabled()
+      .then(setAlerts)
       .catch(() => {})
     return () => {
       removeEventListener('expired', expired)
@@ -139,7 +139,7 @@ function App() {
             {user?.role === 'admin' && (
               <a
                 className="icon admin-entry"
-                href="/admin"
+                href={matchHref(undefined, true)}
                 aria-label="Admin panel"
                 title="Admin panel"
               >
@@ -164,6 +164,7 @@ function App() {
         </div>
       </header>
       <main className="wrap">
+        <MatchStrip ball={ball} matches={matches} status={status} />
         {ball ? (
           <>
             <Hero
@@ -212,7 +213,11 @@ function App() {
           </>
         ) : (
           <section className="loading" role="status">
-            {status === 'Connecting' ? (
+            {status === 'Not found' ? (
+              <span>
+                Match not found. <a href="/">Open the demo match</a>
+              </span>
+            ) : status === 'Connecting' ? (
               <>
                 <Radio />
                 Loading the live score…
@@ -230,7 +235,7 @@ function App() {
           {(!user || user.role === 'admin') && (
             <>
               {' '}
-              · <a href="/admin">{user ? 'Admin panel' : 'Admin sign in'}</a>
+              · <a href={matchHref(undefined, true)}>{user ? 'Admin panel' : 'Admin sign in'}</a>
             </>
           )}
         </footer>
@@ -293,7 +298,7 @@ function App() {
             {user.email} · {user.role}
           </p>
           {user.role === 'admin' && (
-            <a className="primary admin-entry" href="/admin">
+            <a className="primary admin-entry" href={matchHref(undefined, true)}>
               <ShieldCheck />
               Open admin panel
             </a>
@@ -315,7 +320,10 @@ function App() {
       )}
       {modal === 'alerts' && (
         <Modal title="Wicket alerts" close={close} icon={<BellRing />}>
-          <p>Get a push notification on this device whenever a wicket falls in the demo match.</p>
+          <p>
+            Get a push notification on this device whenever a wicket falls in{' '}
+            {ball?.teams.join(' vs ') || 'this match'}.
+          </p>
           <button
             className="primary"
             onClick={async () => {

@@ -1,8 +1,9 @@
 import { build } from 'esbuild'
 import { cpSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
+import { flags } from './game.js'
 cpSync('public', 'dist', { recursive: true })
-for (const flag of ['in', 'au'])
+for (const flag of Object.values(flags))
   copyFileSync('node_modules/flag-icons/flags/4x3/' + flag + '.svg', 'dist/' + flag + '.svg')
 for (const font of ['inter', 'plus-jakarta-sans'])
   copyFileSync(

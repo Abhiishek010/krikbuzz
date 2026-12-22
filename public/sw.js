@@ -9,6 +9,12 @@ const assets = [
   '/512.png',
   '/in.svg',
   '/au.svg',
+  '/pk.svg',
+  '/nz.svg',
+  '/gb-eng.svg',
+  '/za.svg',
+  '/lk.svg',
+  '/bd.svg',
   '/stadium.webp',
   '/target.webp',
   '/inter.woff2',
@@ -44,10 +50,13 @@ self.addEventListener('push', (e) =>
     self.registration.showNotification('Wicket! · Krikbuzz Live', {
       body: e.data.json().body,
       icon: '/192.png',
+      data: { matchId: e.data.json().matchId || 'demo' },
     }),
   ),
 )
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
-  e.waitUntil(clients.openWindow('/'))
+  e.waitUntil(
+    clients.openWindow('/?match=' + encodeURIComponent(e.notification.data?.matchId || 'demo')),
+  )
 })

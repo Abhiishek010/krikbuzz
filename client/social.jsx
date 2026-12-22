@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './live'
-import { market, buckets } from '../game'
+import { market, buckets, teams } from '../game'
 
 export function Modal({ children, title, icon, close }) {
   const ref = useRef()
@@ -223,8 +223,8 @@ export function Chat({ user, login, messages, online, ball }) {
               <small> Match bot</small>
               <p>
                 {ball.target
-                  ? 'India are chasing ' + ball.target + '. Can they get there?'
-                  : 'Australia are batting first. What’s your call for the total?'}
+                  ? teams[ball.team] + ' are chasing ' + ball.target + '. Can they get there?'
+                  : teams[ball.team] + ' are batting first. What’s your call for the total?'}
               </p>
             </div>
           </div>
@@ -266,8 +266,8 @@ export function Board({ rows, user, open, picks }) {
   return (
     <div className="board">
       <p>
-        10 points for an exact prediction, 3 for a neighbouring bucket. Points carry across demo
-        matches.
+        10 points for an exact prediction, 3 for a neighbouring bucket. Points carry across rounds of
+        this fixture.
       </p>
       {!rows.length && <p className="empty">No predictions yet. Make the first call!</p>}
       {rows.map((r, i) => (
@@ -287,7 +287,7 @@ export function Board({ rows, user, open, picks }) {
           {picks.slice(0, 6).map((p) => (
             <div key={JSON.stringify(p)} className="rank">
               <span>
-                {p.innings === 1 ? 'AUS' : 'IND'} · Over {p.over} · {p.bucket}
+                {p.team} · Over {p.over} · {p.bucket}
               </span>
               <b>{p.points === null ? 'Pending' : '+' + p.points + ' pts'}</b>
             </div>

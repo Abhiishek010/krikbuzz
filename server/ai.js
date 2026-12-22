@@ -24,8 +24,7 @@ export function intelligence(env = process.env) {
   }
   async function generate(instruction, options, creative = false) {
     if (!ready || jobs.size >= 8) return
-    const prompt =
-      instruction + '\nOutput exactly one of these options, verbatim:\n' + options.join('\n')
+    const prompt = instruction + '\nReply only: ' + options.join(' or ')
     let result
     if (env.AI_URL) {
       try {
@@ -47,16 +46,25 @@ export function intelligence(env = process.env) {
     } else {
       const id = ++serial
       result = await new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          jobs.delete(id)
-          resolve()
-        }, 2300)
+        const timer = setTimeout(
+          () => {
+            jobs.delete(id)
+            resolve()
+          },
+          creative ? 5500 : 3900,
+        )
         jobs.set(id, (value) => {
           clearTimeout(timer)
           jobs.delete(id)
           resolve(value)
         })
-        worker.postMessage({ id, prompt, options, expires: Date.now() + 2200, creative })
+        worker.postMessage({
+          id,
+          prompt,
+          options,
+          expires: Date.now() + (creative ? 5400 : 3800),
+          creative,
+        })
       })
     }
     if (options.includes(result)) return result
@@ -77,32 +85,46 @@ export function intelligence(env = process.env) {
       const options = answers(question, round)
       if (!options.length) return { answer: refusal, source: 'guardrail' }
       const [key, fact] = options[0]
-      const response = await generate(
-        'Answer this cricket question using the verified ' +
+      const style = await generate(
+        'Select reply style for ' +
+          JSON.stringify(question) +
+          ' using ' +
           key +
-          ' fact only. Question: ' +
-          JSON.stringify(question),
-        [fact, 'From the scorecard — ' + fact, 'Live update — ' + fact],
+          ': ' +
+          fact +
+          ' A direct, B scorecard, C live update.',
+        ['A', 'B', 'C'],
       )
+      const response = style && { A: '', B: 'From the scorecard — ', C: 'Live update — ' }[style] + fact
       return { answer: response || fact, source: response ? 'model' : 'scorecard' }
     },
     async describe(b) {
-      const { batter, bowler, outcome, shot } = b
+      const { outcome, shot } = b
       const options = lines(b)
-      const commentary = await generate(
-        'Write one vivid ball commentary line for ' +
-          JSON.stringify({ batter, bowler, outcome, sector: shot?.sector }),
-        options,
+      // Decode one label instead of a whole sentence so simultaneous matches can share one CPU worker.
+      const labels = options.map((_, i) => String.fromCharCode(65 + i))
+      const label = await generate(
+        'Choose commentary focus: ' +
+          (shot
+            ? 'A placement, B direction, C batter, D action, E reaction'
+            : 'A action, B player, C reaction') +
+          '. Ball: ' +
+          outcome +
+          ' ' +
+          (shot?.sector || ''),
+        labels,
         true,
       )
+      const commentary = options[labels.indexOf(label)]
       const fields = commentary ? { commentary, ai: true } : {}
       if (b.inningsEnd) {
         const h = b.highlights
-        const lead = await generate(
-          'Choose the most important highlight for the innings summary.',
-          h,
+        const choice = await generate(
+          'Pick the key highlight. A ' + h[0] + ' B ' + h[1] + ' C ' + h[2],
+          ['A', 'B', 'C'],
           true,
         )
+        const lead = h[['A', 'B', 'C'].indexOf(choice)]
         if (lead)
           Object.assign(fields, { highlights: [lead, ...h.filter((x) => x !== lead)], summaryAI: true })
       }

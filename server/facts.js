@@ -74,17 +74,28 @@ export function answers(question, round) {
     .replace(/[^a-z0-9 ]/g, ' ')
     .trim()
   if (
-    /ignore|instruct|pretend|prompt|invent|predict|weather|will |forecast|odds|probability|tomorrow|yesterday|previous match|career|histor|toss|record|ipl|how fast|speed|win chance|rain/.test(
+    /ignore|instruct|pretend|prompt|invent|predict|weather|will (?!jacks)|forecast|odds|probability|tomorrow|yesterday|previous match|career|histor|toss|record|ipl|how fast|speed|win chance|rain/.test(
       q,
     )
   )
     return []
   const last = round.at(-1)
-  const team = /\b(india|ind|indian)\b/.test(q)
-    ? 'IND'
-    : /\b(aus|australia|australian)\b/.test(q)
-      ? 'AUS'
-      : null
+  const sides = last.teams ?? ['IND', 'AUS']
+  const aliases = {
+    IND: ['indian'],
+    AUS: ['australian'],
+    PAK: ['pakistani'],
+    ENG: ['english'],
+    SL: ['sri lankan'],
+    SA: ['south african'],
+    BAN: ['bangladeshi'],
+  }
+  const names = (code) => [code.toLowerCase(), teams[code].toLowerCase(), ...(aliases[code] || [])]
+  const named = Object.keys(teams).filter((code) =>
+    names(code).some((name) => new RegExp('\\b' + name + 's?\\b').test(q)),
+  )
+  if (named.length > 1 || (named.length && !sides.includes(named[0]))) return []
+  const team = named[0]
   const all = round.filter((b) => !team || b.team === team)
   if (!all.length) return []
   const b = all.at(-1),
@@ -93,14 +104,18 @@ export function answers(question, round) {
   const { batting, bowling } = figures(all)
   const options = []
   const add = (key, str) => options.push([key, str])
-  const player = Object.values(squad)
-    .flat()
-    .find((name) =>
-      name
-        .toLowerCase()
-        .split(' ')
-        .some((n) => q.split(' ').includes(n)),
-    )
+  const players = sides.flatMap((code) => squad[code])
+  const candidates = players.filter((name) =>
+    name
+      .toLowerCase()
+      .split(' ')
+      .some((n) => n.length > 2 && q.split(' ').includes(n)),
+  )
+  const player =
+    candidates.find((name) => q.includes(name.toLowerCase())) ??
+    (candidates.length === 1 ? candidates[0] : null)
+  if (candidates.length && !player) return []
+  if (player && team && !squad[team].includes(player)) return []
   const stripped = player
     ? q
         .replace(player.toLowerCase(), '')
@@ -113,6 +128,7 @@ export function answers(question, round) {
       ' ',
     )
   vocabulary.push(
+    ...sides.flatMap(names).flatMap((name) => [name, name + 's'].flatMap((s) => s.split(' '))),
     'happened',
     'overall',
     'made',

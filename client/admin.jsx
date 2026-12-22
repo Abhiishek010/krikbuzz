@@ -15,9 +15,10 @@ import {
   Sun,
   Server,
 } from 'lucide-react'
-import { api, save, saved, useLive } from './live'
+import { api, save, saved, useLive, matchHref } from './live'
+import { MatchControls } from './fixtures'
 import { LoginForm } from './social'
-import { market, buckets, situation, teams } from '../game'
+import { market, buckets, situation, teams, flags } from '../game'
 import './admin.css'
 
 const modelNames = { local: 'Local model', hosted: 'Hosted model', fallback: 'Rules only' }
@@ -25,7 +26,7 @@ const modelNames = { local: 'Local model', hosted: 'Hosted model', fallback: 'Ru
 function AdminMatch({ metrics, unavailable, denied }) {
   const [message, setMessage] = useState('')
   const [sending, setSending] = useState(false)
-  const { balls, status } = useLive(setMessage)
+  const { balls, status, matches } = useLive(setMessage)
   const ball = balls.at(-1)
   const online = status === 'Live' && !unavailable
   const next = ball && market(ball)
@@ -54,6 +55,7 @@ function AdminMatch({ metrics, unavailable, denied }) {
           {unavailable ? 'Status unavailable' : status}
         </span>
       </div>
+      <MatchControls matches={matches} online={online} />
       {unavailable && (
         <p role="alert">Unable to refresh admin data. Controls are disabled while reconnecting.</p>
       )}
@@ -62,12 +64,12 @@ function AdminMatch({ metrics, unavailable, denied }) {
           <section className="card">
             <div className="ops-score">
               <div>
-                <Radio size={18} /> DEMO · T20 INTERNATIONAL
+                <Radio size={18} /> {ball?.teams.join(' vs ')} · T20 INTERNATIONAL
               </div>
               {ball ? (
                 <>
                   <h2>
-                    <img src={ball.team === 'IND' ? '/in.svg' : '/au.svg'} alt={teams[ball.team]} />
+                    <img src={'/' + flags[ball.team] + '.svg'} alt={teams[ball.team]} />
                     {ball.team} {ball.score.runs}/{ball.score.wickets}{' '}
                     <small>({ball.score.overs})</small>
                   </h2>
@@ -129,7 +131,7 @@ function AdminMatch({ metrics, unavailable, denied }) {
               <div>
                 <dt>
                   <Users />
-                  Sockets on this hub
+                  Match viewers on this hub
                 </dt>
                 <dd>{metrics.connections}</dd>
               </div>
@@ -253,6 +255,10 @@ export function Admin() {
           setError('Administrator access required.')
           return
         }
+        if (e.status === 404) {
+          setError('Match not found.')
+          return
+        }
         setError('Could not refresh match activity. Retrying…')
       }
       if (!disposed) timer = setTimeout(update, 2500)
@@ -271,7 +277,7 @@ export function Admin() {
     <div className="ops">
       <header>
         <div className="wrap head">
-          <a className="brand" href="/">
+          <a className="brand" href={matchHref()}>
             <img src="/mark.svg" alt="" />
             Krikbuzz<em>Live</em>
           </a>
@@ -293,7 +299,7 @@ export function Admin() {
         </div>
       </header>
       <main className="wrap">
-        <a href="/" className="ops-back">
+        <a href={matchHref()} className="ops-back">
           <ArrowLeft size={16} />
           Match Centre
         </a>
@@ -306,13 +312,15 @@ export function Admin() {
             <p>
               {session
                 ? 'You’re signed in as a fan. Use an admin account to manage the simulator.'
-                : 'Sign in with your match admin account to manage the live demo.'}
+                : 'Sign in with your match admin account to manage live matches.'}
             </p>
             {error && <p role="alert">{error}</p>}
             <LoginForm success={login} />
           </section>
         ) : !metrics ? (
-          <p role="status">{error || 'Verifying admin access…'}</p>
+          <p role="status">
+            {error || 'Verifying admin access…'} {error && <a href="/admin">Open demo controls</a>}
+          </p>
         ) : (
           <AdminMatch metrics={metrics} unavailable={!!error} denied={reset} />
         )}

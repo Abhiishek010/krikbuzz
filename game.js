@@ -1,5 +1,119 @@
-export const teams = { IND: 'India', AUS: 'Australia' }
+export const teams = {
+  IND: 'India',
+  AUS: 'Australia',
+  PAK: 'Pakistan',
+  NZ: 'New Zealand',
+  ENG: 'England',
+  SA: 'South Africa',
+  SL: 'Sri Lanka',
+  BAN: 'Bangladesh',
+}
+export const flags = {
+  IND: 'in',
+  AUS: 'au',
+  PAK: 'pk',
+  NZ: 'nz',
+  ENG: 'gb-eng',
+  SA: 'za',
+  SL: 'lk',
+  BAN: 'bd',
+}
+export const venues = {
+  IND: 'Wankhede Stadium, Mumbai',
+  AUS: 'MCG, Melbourne',
+  PAK: 'Gaddafi Stadium, Lahore',
+  NZ: 'Eden Park, Auckland',
+  ENG: 'Lord’s, London',
+  SA: 'The Wanderers, Johannesburg',
+  SL: 'R. Premadasa Stadium, Colombo',
+  BAN: 'Sher-e-Bangla Stadium, Dhaka',
+}
+export const fixtures = [
+  { id: 'demo', teams: ['IND', 'AUS'] },
+  { id: 'pak-nz', teams: ['PAK', 'NZ'] },
+  { id: 'eng-sa', teams: ['ENG', 'SA'] },
+  { id: 'sl-ban', teams: ['SL', 'BAN'] },
+]
+// Simulated lineups. The last five slots include the bowling rotation.
 export const squad = {
+  PAK: [
+    'Mohammad Rizwan',
+    'Saim Ayub',
+    'Babar Azam',
+    'Fakhar Zaman',
+    'Usman Khan',
+    'Iftikhar Ahmed',
+    'Shadab Khan',
+    'Imad Wasim',
+    'Shaheen Afridi',
+    'Haris Rauf',
+    'Naseem Shah',
+  ],
+  NZ: [
+    'Finn Allen',
+    'Devon Conway',
+    'Kane Williamson',
+    'Daryl Mitchell',
+    'Glenn Phillips',
+    'Mark Chapman',
+    'Mitchell Santner',
+    'Ish Sodhi',
+    'Trent Boult',
+    'Lockie Ferguson',
+    'Tim Southee',
+  ],
+  ENG: [
+    'Phil Salt',
+    'Jos Buttler',
+    'Will Jacks',
+    'Jonny Bairstow',
+    'Harry Brook',
+    'Liam Livingstone',
+    'Moeen Ali',
+    'Sam Curran',
+    'Jofra Archer',
+    'Adil Rashid',
+    'Mark Wood',
+  ],
+  SA: [
+    'Quinton de Kock',
+    'Reeza Hendricks',
+    'Aiden Markram',
+    'Tristan Stubbs',
+    'Heinrich Klaasen',
+    'David Miller',
+    'Marco Jansen',
+    'Keshav Maharaj',
+    'Kagiso Rabada',
+    'Tabraiz Shamsi',
+    'Anrich Nortje',
+  ],
+  SL: [
+    'Pathum Nissanka',
+    'Kusal Mendis',
+    'Kusal Perera',
+    'Charith Asalanka',
+    'Kamindu Mendis',
+    'Dasun Shanaka',
+    'Wanindu Hasaranga',
+    'Maheesh Theekshana',
+    'Matheesha Pathirana',
+    'Dunith Wellalage',
+    'Nuwan Thushara',
+  ],
+  BAN: [
+    'Litton Das',
+    'Tanzid Hasan',
+    'Najmul Hossain Shanto',
+    'Towhid Hridoy',
+    'Mahmudullah',
+    'Jaker Ali',
+    'Shakib Al Hasan',
+    'Rishad Hossain',
+    'Taskin Ahmed',
+    'Tanzim Sakib',
+    'Mustafizur Rahman',
+  ],
   IND: [
     'Rohit Sharma',
     'Shubman Gill',
@@ -33,7 +147,7 @@ export const points = (guess, actual) =>
   [10, 3, 0][Math.abs(buckets.indexOf(guess) - buckets.indexOf(actual))]
 export const overs = (legal) => Math.floor(legal / 6) + '.' + (legal % 6)
 export const rate = (runs, legal) => (legal ? ((runs * 6) / legal).toFixed(2) : '0.00')
-export const opponent = (team) => (team === 'AUS' ? 'IND' : 'AUS')
+export const opponent = (team, sides = fixtures[0].teams) => sides.find((code) => code !== team)
 export const sum = (balls) => balls.reduce((n, b) => n + b.runs, 0)
 export const short = (name) => name.split(' ').at(-1)
 const sectors = [
@@ -53,12 +167,12 @@ export function shotFor(seq, runs) {
   const distance = { 1: 0.38, 2: 0.61, 3: 0.83, 4: 0.96, 6: 1.04 }[runs]
   return { angle: Math.round(angle), distance, sector: sectors[Math.round(angle / 40) % 9] }
 }
-export function nextInnings(last) {
+export function nextInnings(last, sides = last?.teams ?? fixtures[0].teams) {
   const second = last?.innings === 1
   return {
     round: second ? last.round : (last?.round ?? 0) + 1,
     innings: second ? 2 : 1,
-    team: second ? 'IND' : 'AUS',
+    team: second ? sides[0] : sides[1],
     target: second ? last.score.runs + 1 : null,
     over: 1,
   }
@@ -110,12 +224,14 @@ export function deliver(
   last,
   outcome = outcomes[Math.floor(Math.random() * outcomes.length)],
   time = Date.now(),
+  fixture = last?.teams ? { id: last.matchId, teams: last.teams } : fixtures[0],
 ) {
   const start = !last || last.inningsEnd
-  const { round, innings, team, target } = start ? nextInnings(last) : last
+  const { round, innings, team, target } = start ? nextInnings(last, fixture.teams) : last
   const prev = start ? zero : last.score
   const over = 1 + Math.floor(prev.legalBalls / 6)
-  const bowler = squad[opponent(team)][[8, 10, 7, 9, team === 'AUS' ? 6 : 4][(over - 1) % 5]]
+  const bowlingTeam = opponent(team, fixture.teams)
+  const bowler = squad[bowlingTeam][[8, 10, 7, 9, bowlingTeam === 'AUS' ? 4 : 6][(over - 1) % 5]]
   let [a, b] = start ? squad[team] : last.pair
   const batter = a
   const legal = outcome !== 'Wd' && outcome !== 'Nb'
@@ -141,7 +257,8 @@ export function deliver(
   }
   return {
     type: 'ball',
-    matchId: 'demo',
+    matchId: fixture.id,
+    teams: fixture.teams,
     seq: (last?.seq ?? 0) + 1,
     time,
     round,
@@ -199,9 +316,13 @@ export function figures(balls) {
 
 export function situation(b) {
   const { runs, wickets, legalBalls } = b.score
+  const [chasing, first] = (b.teams ?? fixtures[0].teams).map((code) => teams[code])
   if (!b.target)
-    return b.inningsEnd ? 'India need ' + (runs + 1) + ' runs to win' : 'Australia are batting first'
-  if (!b.inningsEnd) return 'India need ' + (b.target - runs) + ' from ' + (120 - legalBalls) + ' balls'
-  if (runs >= b.target) return 'India won by ' + (10 - wickets) + ' wickets'
-  return runs === b.target - 1 ? 'Match tied' : 'Australia won by ' + (b.target - 1 - runs) + ' runs'
+    return b.inningsEnd
+      ? chasing + ' need ' + (runs + 1) + ' runs to win'
+      : first + ' are batting first'
+  if (!b.inningsEnd)
+    return chasing + ' need ' + (b.target - runs) + ' from ' + (120 - legalBalls) + ' balls'
+  if (runs >= b.target) return chasing + ' won by ' + (10 - wickets) + ' wickets'
+  return runs === b.target - 1 ? 'Match tied' : first + ' won by ' + (b.target - 1 - runs) + ' runs'
 }

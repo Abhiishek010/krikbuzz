@@ -9,7 +9,9 @@ if (app) {
   await once(app.server, 'listening')
 }
 const base = process.env.BASE_URL || 'http://127.0.0.1:' + app.server.address().port
-const live = async () => (await (await fetch(base + '/api/matches')).json()).matches[0].seq
+const matchId = process.env.MATCH_ID || 'demo'
+const live = async () =>
+  (await (await fetch(base + '/api/matches')).json()).matches.find((x) => x.id === matchId).seq
 const start = await live()
 const clients = []
 const times = []
@@ -31,12 +33,19 @@ const timeout = setTimeout(() => {
   process.exit(1)
 }, 30000)
 function connect(since) {
-  const ws = new WebSocket(base.replace(/^http/, 'ws') + '/ws?matchId=demo&since=' + since)
+  const ws = new WebSocket(
+    base.replace(/^http/, 'ws') +
+      '/ws?matchId=' +
+      encodeURIComponent(matchId) +
+      '&directory=1&since=' +
+      since,
+  )
   const c = { ws, seq: since, ready: false, replayed: 0, timestamps: new Map() }
   ws.on('message', (raw) => {
     const b = JSON.parse(raw)
     if (b.type === 'ready') c.ready = true
     if (b.type !== 'ball') return
+    assert.equal(b.matchId, matchId)
     assert.equal(b.seq, ++c.seq)
     c.timestamps.set(b.seq, b.time)
     if (c.ready) liveDeliveries++
@@ -60,6 +69,7 @@ try {
   await confirm(c.seq + back.replayed + 1)
   times.sort((a, b) => a - b)
   console.log({
+    matchId,
     clients: 50,
     liveDeliveries,
     allClientAckMs: times,

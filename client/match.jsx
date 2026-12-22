@@ -12,7 +12,18 @@ import {
   ChevronRight,
   Zap,
 } from 'lucide-react'
-import { rate, teams, opponent, situation, figures, overs, short, shotFor } from '../game.js'
+import {
+  rate,
+  teams,
+  opponent,
+  situation,
+  figures,
+  overs,
+  short,
+  shotFor,
+  flags,
+  venues,
+} from '../game.js'
 
 const runLabel = (n) => n + (n === 1 ? ' run' : ' runs')
 function Dot({ ball }) {
@@ -151,7 +162,7 @@ export function Hero({ all, balls, status, rewind, notice, paused }) {
   function team(code, score) {
     return (
       <div className="team">
-        <img src={code === 'IND' ? '/in.svg' : '/au.svg'} alt={teams[code]} />
+        <img src={'/' + flags[code] + '.svg'} alt={teams[code]} />
         <b>{code}</b>
         {score ? (
           <div className="total">
@@ -171,8 +182,8 @@ export function Hero({ all, balls, status, rewind, notice, paused }) {
             <i />
             {display}
           </span>
-          <b>1st T20I</b>
-          <span className="venue">Wankhede Stadium, Mumbai</span>
+          <b>T20I</b>
+          <span className="venue">{venues[b.teams[0]]}</span>
           <button className="share" onClick={share} aria-label="Share match">
             <Share2 size={17} />
           </button>
@@ -180,7 +191,7 @@ export function Hero({ all, balls, status, rewind, notice, paused }) {
         <h1 className="scores">
           {team(b.team, b.score)}
           <small>vs</small>
-          {team(opponent(b.team), other?.score)}
+          {team(opponent(b.team, b.teams), other?.score)}
         </h1>
         <div className="context">
           <strong>{situation(b)}</strong>

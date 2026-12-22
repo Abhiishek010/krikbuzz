@@ -1,6 +1,13 @@
 # Krikbuzz Live
 
-A phone-first cricket match centre for the looping `demo` fixture. Australia bat first at a simulated Wankhede Stadium. India chase. Select any delivery, over or scoring shot to rewind. Every number on the screen then reflects the match at that delivery. Return with **Go live**.
+A phone-first cricket match centre with four simultaneous simulated T20 fixtures. The match cards show the batting side, total, overs and current run rate. Open a card to follow that match, make predictions or join its chat. Select any delivery, over or scoring shot to rewind the scorecard. The cards keep tracking live play. Return with **Go live**.
+
+| Match | ID | Open locally |
+| --- | --- | --- |
+| India vs Australia | `demo` | [Mumbai](http://127.0.0.1:3000/) |
+| Pakistan vs New Zealand | `pak-nz` | [Lahore](http://127.0.0.1:3000/?match=pak-nz) |
+| England vs South Africa | `eng-sa` | [London](http://127.0.0.1:3000/?match=eng-sa) |
+| Sri Lanka vs Bangladesh | `sl-ban` | [Colombo](http://127.0.0.1:3000/?match=sl-ban) |
 
 [Judging walkthrough](docs/walkthrough.md) · [Artwork and prompts](docs/artwork.md)
 
@@ -19,7 +26,8 @@ Open [127.0.0.1:3000](http://127.0.0.1:3000). The dev command builds once and st
 - The first model download needs about 491 MB. The native runtime also downloads hardware-specific binaries during npm installation. The download script checks the pinned Qwen2.5 0.5B Instruct GGUF SHA-256 before installation. The server logs **Qwen ready** once the CPU worker starts. Allow for the native runtime's memory use when choosing a host.
 - Users, hashed sessions, deliveries, predictions, chat, VAPID keys and push subscriptions live in `data/live.sqlite`. Keep the directory persistent and out of version control. Node 24 may report that its built-in SQLite API is experimental.
 - The model weights and local database are ignored by Git. A fresh clone needs the model step or a configured provider. Without either, the score keeps moving with deterministic commentary, rule-based moderation and database answers. Check `matches[0].ai` on `GET /api/matches` for `local`, `hosted` or `fallback`.
-- A fresh database starts with 192 synthetic deliveries and an active chase. The simulator appends roughly every 2.5 seconds. Sequence numbers continue across innings, restarts and rounds. The UI keeps the current round. The API retains the complete history.
+- A fresh database starts with 192 synthetic deliveries for `demo` and 44, 85 and 154 for the other three fixtures. Each simulator appends roughly every 2.5 seconds. Sequence numbers are independent per fixture and continue across innings, restarts and rounds. The API retains the complete history.
+- Before upgrading a single-match installation, stop all old servers and back up the SQLite database with its WAL. Startup moves existing deliveries, picks, chat and wicket subscriptions into `demo` in one transaction. Users and sessions remain shared. Run the same version on every hub.
 
 ## Accounts and configuration
 
@@ -38,6 +46,8 @@ Copy `.env.example` to `.env` for optional overrides. Never commit the file.
 
 ## Admin panel
 
+Use **Manage match** to switch fixtures or open `/admin?match=eng-sa` directly. Choose **New match**, pick two different teams and press **Start match**. The away side bats first, the home side chases, and the pairing repeats automatically. The first delivery is stored immediately. The new fixture appears on connected fans’ score strips. Existing pairings are unique in either order. Fixture creation persists across restarts. There is no delete control.
+
 Open [Admin sign in](http://127.0.0.1:3000/admin) or use the link in the Match Centre footer when signed out. An admin who signs in on the main page can also choose the shield in the header or **Open admin panel** in the profile. The panel uses the same session as the fan site. Set the two admin variables in your private `.env` before starting a fresh installation. Public registration always creates a fan.
 
 **Simulate next ball** sends one random delivery through the same database transaction, WebSocket, prediction settlement, push and commentary flow used by the automatic simulator. The log marks manually triggered deliveries as **Admin**. The clock continues running. The panel does not offer a pause, score override or choice of outcome.
@@ -46,7 +56,7 @@ The panel shows the current score, the last six deliveries of this round, socket
 
 ## API contract
 
-All JSON requests use `Content-Type: application/json`. Authenticated requests include `Authorization: Bearer <token>`. Routes starting with `…` below expand to `/api/matches/demo`.
+All JSON requests use `Content-Type: application/json`. Authenticated requests include `Authorization: Bearer <token>`. Routes starting with `…` below expand to `/api/matches/:id`. Use the returned fixture ID for every request and keep a separate reconnect cursor per match.
 
 | Method and route | Inputs and response |
 | --- | --- |
@@ -55,13 +65,14 @@ All JSON requests use `Content-Type: application/json`. Authenticated requests i
 | POST /api/auth/login | `{email,password}` returns `{token,user}` |
 | POST /api/auth/logout | Revokes the current bearer token |
 | GET /api/matches | `{matches}` including the latest sequence, score, innings, over and nextPrediction |
+| POST /api/matches | Admin token and `{"teams":["IND","PAK"]}` return 201 and `{match}`. Invalid teams return 400 and a repeated pairing returns 409. |
 | GET …/snapshot | Current round, last 50 chat messages, leaderboard and AI status |
 | GET …/balls?since=192 | `{balls}` strictly after the supplied sequence in ascending order. Omitted cursor starts at zero. |
 | WS /ws?matchId=demo&since=192 | One JSON frame per delivery with type `ball`, integer `seq`, millisecond `time`, `score` and delivery details. Separate `ready`, `commentary`, `leaderboard` and `chat` frames. |
 | POST …/predictions | Fan token and `{innings,over,bucket}`. Use one-based numbers from `nextPrediction`. Optional `round` guards against stale submissions. Buckets are `0-5`, `6-10`, `11+`. |
 | GET …/predictions | Authenticated fan's latest predictions and settlements |
-| GET …/leaderboard | `{leaderboard}` sorted by points, exact hits, then user ID. Top 100 across demo rounds. |
-| POST …/chat | Token and `{text}`. Returns 422 for abuse and 429 after five accepted messages in the last ten seconds. |
+| GET …/leaderboard | `{leaderboard}` sorted by points, exact hits, then user ID. Top 100 across rounds of this fixture. |
+| POST …/chat | Token and `{text}`. Returns 422 for abuse and 429 after five accepted messages from one account across all fixtures in the last ten seconds. |
 | GET …/chat | `{messages}` with the latest 50 messages |
 | POST …/ask | `{question}` returns `{answer,seq,source}`. Read-only and public. |
 | GET …/admin | Admin token only. Returns live service status, activity and next-over prediction counts. |
@@ -70,6 +81,8 @@ All JSON requests use `Content-Type: application/json`. Authenticated requests i
 Over 1 ball 1 is displayed as 0.1. Wides and no-balls cost a single extra without advancing the legal count. A wicket is a legal dismissal in this simplified simulator. There are no byes, free hits, combined no-ball and bat runs, or run-outs. A chase ends on the winning run. The simulator ends each innings at 120 legal balls or 10 wickets if still in progress.
 
 ## Verification
+
+The web client adds `&directory=1` to the match WebSocket. This adds a compact match list to `ready` and enables batched `scores` frames. Only `ball` frames advance the selected fixture’s cursor. The load test uses the same option. Set `MATCH_ID` to test any fixture, with `demo` as the default.
 
 ```sh
 npm test
@@ -99,10 +112,12 @@ docker compose run --rm --no-deps first npm run model
 docker compose up
 ```
 
-Open both ports and post a chat on one. To run the automated two-hub integration test separately, set `REDIS_URL` to a dedicated, reachable test broker and run `npm run test:cluster`. The test uses a temporary shared database. Use a separate broker because hubs in this project share one demo channel.
+Open both ports and post a chat on one. To run the automated two-hub integration test separately, set `REDIS_URL` to a dedicated, reachable test broker and run `npm run test:cluster`. The test uses a temporary shared database. Use a separate broker because hubs in this project share the `krikbuzz:matches` channel.
 
 A public deployment still needs a hosting destination, TLS and storage. For a public event, configure proxy-aware rate limiting, monitor inference capacity and storage growth, and retain the SQLite WAL with the database during backups. Avoid sharing a WAL database across hosts over network storage.
 
 ## Browser features
+
+Each visited fixture has its own offline scorecard. Enable the bell separately for each matchup you want to follow. A wicket notification opens that match directly.
 
 The service worker caches the shell. The client stores the latest round locally so the scorecard, highlights and shot map can be read after a successful visit. Wicket notifications are opt-in via the bell. Web Push requires a compatible push service and HTTPS or localhost. Voice input uses the browser's speech recognition API with English (India). Where supported, the microphone fills an editable question before submission. Browser speech services may use a network connection. Typed questions work independently.

@@ -1,4 +1,10 @@
 import { useEffect, useState } from 'react'
+import { fixtures } from '../game'
+export const matchId = new URLSearchParams(location.search).get('match') || 'demo'
+const encodedId = encodeURIComponent(matchId)
+const cacheKey = 'match:' + matchId
+export const matchHref = (id = matchId, admin = false) =>
+  (admin ? '/admin' : '/') + (id === 'demo' ? '' : '?match=' + encodeURIComponent(id))
 export function saved(key, def) {
   try {
     return JSON.parse(localStorage.getItem(key)) ?? def
@@ -13,7 +19,7 @@ export function save(key, value) {
 }
 export async function api(path, body, method = body ? 'POST' : 'GET') {
   const token = saved('session')?.token
-  const response = await fetch(path.startsWith('/') ? path : '/api/matches/demo/' + path, {
+  const response = await fetch(path.startsWith('/') ? path : '/api/matches/' + encodedId + '/' + path, {
     method,
     signal: AbortSignal.timeout(8000),
     headers: {
@@ -36,7 +42,8 @@ export async function api(path, body, method = body ? 'POST' : 'GET') {
   return data
 }
 export function useLive(notice) {
-  const [balls, setBalls] = useState(() => saved('match', []))
+  const [matches, setMatches] = useState(() => saved('fixtures', fixtures))
+  const [balls, setBalls] = useState(() => saved(cacheKey, []))
   const [chat, setChat] = useState([]),
     [board, setBoard] = useState([]),
     [status, setStatus] = useState('Connecting')
@@ -49,7 +56,7 @@ export function useLive(notice) {
       last = current.at(-1)?.seq || 0
     const commit = () => {
       setBalls(current)
-      save('match', current)
+      save(cacheKey, current)
     }
     async function connect() {
       clearTimeout(retry)
@@ -63,7 +70,8 @@ export function useLive(notice) {
           commit()
           setChat(data.chat)
           setBoard(data.leaderboard)
-        } catch {
+        } catch (e) {
+          if (e.status === 404) return setStatus('Not found')
           return reconnect()
         }
       }
@@ -74,7 +82,9 @@ export function useLive(notice) {
       ws = new WebSocket(
         (location.protocol === 'https:' ? 'wss://' : 'ws://') +
           location.host +
-          '/ws?matchId=demo&since=' +
+          '/ws?matchId=' +
+          encodedId +
+          '&directory=1&since=' +
           last,
       )
       let watchdog = setTimeout(() => {
@@ -82,11 +92,16 @@ export function useLive(notice) {
       }, 12000)
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data)
+        if (msg.matches) {
+          save('fixtures', msg.matches)
+          setMatches(msg.matches)
+        }
+        if (msg.type === 'scores') return
         clearTimeout(watchdog)
         if (msg.type === 'reset') {
           last = 0
           current = []
-          save('match', [])
+          save(cacheKey, [])
           return
         }
         watchdog = setTimeout(() => ws.close(), 12000)
@@ -153,26 +168,34 @@ export function useLive(notice) {
       removeEventListener('online', online)
     }
   }, [])
-  return { balls, chat, board, status }
+  return { balls, chat, board, status, matches }
+}
+async function subscribed(sub) {
+  return !!sub && (await api('/api/push/status', { endpoint: sub.endpoint })).matches.includes(matchId)
+}
+export async function pushEnabled() {
+  const reg = await navigator.serviceWorker?.ready
+  return subscribed(await reg?.pushManager?.getSubscription())
 }
 export async function togglePush() {
   if (!('PushManager' in window) || !navigator.serviceWorker)
     throw Error('Wicket alerts need a push-enabled browser and HTTPS or localhost.')
   const reg = await navigator.serviceWorker.ready
   const existing = await reg.pushManager.getSubscription()
-  if (existing) {
-    await api('/api/push', { endpoint: existing.endpoint }, 'DELETE')
-    await existing.unsubscribe()
+  if (await subscribed(existing)) {
+    const { matches } = await api('/api/push', { endpoint: existing.endpoint, matchId }, 'DELETE')
+    if (!matches.length) await existing.unsubscribe()
     return false
   }
   if ((await Notification.requestPermission()) !== 'granted')
     throw Error('Allow notifications in your browser to get wicket alerts.')
   const { key } = await api('/api/push/key')
-  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
+  const sub =
+    existing || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }))
   try {
-    await api('/api/push', sub.toJSON())
+    await api('/api/push', { ...sub.toJSON(), matchId })
   } catch (e) {
-    await sub.unsubscribe()
+    if (!existing) await sub.unsubscribe()
     throw e
   }
   return true

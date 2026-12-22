@@ -53,6 +53,15 @@ try {
   const chat = next()
   await post('matches/demo/chat', { text: 'Hello from node A' }, token)
   assert.equal((await chat).text, 'Hello from node A')
+  const extra = a.store.create(['SL', 'SA'])
+  assert.deepEqual(b.store.match(extra.id).fixture, extra.fixture)
+  const live = new WebSocket('ws://127.0.0.1:' + b.server.address().port + '/ws?matchId=sl-sa&since=1')
+  assert.equal(JSON.parse((await once(live, 'message'))[0]).type, 'ready')
+  const pending = once(live, 'message')
+  a.step(true, 1)
+  const other = a.step(true, 6, extra)
+  assert.deepEqual(JSON.parse((await pending)[0]), other)
+  live.terminate()
   console.log(
     'Two hubs passed. Ball, leaderboard and chat reached node B. Shared clock skipped duplicate tick.',
   )

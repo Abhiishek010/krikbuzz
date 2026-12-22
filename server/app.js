@@ -29,88 +29,108 @@ export async function createApp(env = process.env) {
   const io = await hub(server, store, env.REDIS_URL)
   const ai = intelligence(env)
   const notify = notifications(app, store, env)
-  const board = () => io.publish({ type: 'leaderboard', leaderboard: store.board() })
-  function step(force = false, outcome) {
-    const ball = store.tick(force, outcome)
-    if (!ball) return
+  const board = (match) =>
+    io.publish({ type: 'leaderboard', matchId: match.id, leaderboard: match.board() })
+  function dispatch(match, ball) {
     io.publish(ball)
-    if (ball.overEnd || ball.inningsEnd) board()
+    if (ball.overEnd || ball.inningsEnd) board(match)
     if (ball.wicket) notify(ball).catch(console.error)
     ai.describe(ball)
       .then((fields) => {
         if (!fields.commentary && !fields.highlights) return
-        store.enrich(ball.seq, fields)
-        io.publish({ type: 'commentary', seq: ball.seq, ...fields })
+        match.enrich(ball.seq, fields)
+        io.publish({ type: 'commentary', matchId: match.id, seq: ball.seq, ...fields })
       })
       .catch(console.error)
     return ball
   }
-  app.get('/api/matches', (req, res) => {
-    const last = store.last()
-    res.json({
-      matches: [
-        {
-          id: 'demo',
-          teams: ['IND', 'AUS'],
-          status: 'live',
-          seq: last.seq,
-          innings: last.innings,
-          over: last.over,
-          score: last.score,
-          nextPrediction: market(last),
-          ai: ai.status(),
-        },
-      ],
-    })
-  })
+  function step(force = false, outcome, match = store.match('demo')) {
+    const ball = match.tick(force, outcome)
+    if (ball) return dispatch(match, ball)
+  }
+  function summary(match) {
+    const last = match.last()
+    return {
+      ...match.fixture,
+      team: last.team,
+      round: last.round,
+      target: last.target,
+      status: 'live',
+      seq: last.seq,
+      innings: last.innings,
+      over: last.over,
+      score: last.score,
+      nextPrediction: market(last),
+      ai: ai.status(),
+    }
+  }
+  app.get('/api/matches', (req, res) => res.json({ matches: store.list().map(summary) }))
   const api = express.Router()
-  app.use('/api/matches/demo', api)
+  app.use(
+    '/api/matches/:id',
+    (req, res, next) => {
+      req.match = store.match(req.params.id)
+      if (!req.match) fail(404, 'Match not found.')
+      next()
+    },
+    api,
+  )
   api.get('/balls', (req, res) => {
     const since = cursor(req.query.since)
     if (since < 0) fail(400, 'Invalid cursor.')
-    res.json({ balls: store.after(since) })
+    res.json({ balls: req.match.after(since) })
   })
   api.get('/snapshot', (req, res) =>
-    res.json({ balls: store.round(), chat: store.chat(), leaderboard: store.board(), ai: ai.status() }),
+    res.json({
+      balls: req.match.round(),
+      chat: req.match.chat(),
+      leaderboard: req.match.board(),
+      ai: ai.status(),
+    }),
   )
-  api.get('/leaderboard', (req, res) => res.json({ leaderboard: store.board() }))
-  api.get('/predictions', user, (req, res) => res.json({ predictions: store.picks(req.user.id) }))
+  api.get('/leaderboard', (req, res) => res.json({ leaderboard: req.match.board() }))
+  api.get('/predictions', user, (req, res) => res.json({ predictions: req.match.picks(req.user.id) }))
   api.post('/predictions', user, (req, res) => {
-    const prediction = store.pick(req.user.id, req.body || {})
-    board()
+    const prediction = req.match.pick(req.user.id, req.body || {})
+    board(req.match)
     res.json({ prediction })
   })
-  api.get('/chat', (req, res) => res.json({ messages: store.chat() }))
+  api.get('/chat', (req, res) => res.json({ messages: req.match.chat() }))
   api.post('/chat', user, async (req, res) => {
     const text = field(req.body?.text, 280)
-    store.checkRate(req.user.id)
+    req.match.checkRate(req.user.id)
     limit('moderate:' + req.user.id, 20, 10000)
     if (!(await ai.moderate(text)))
       fail(422, 'Keep it friendly. Personal attacks and abuse are blocked.')
-    const message = store.post(req.user, text)
+    const message = { ...req.match.post(req.user, text), matchId: req.match.id }
     io.publish(message)
     res.json({ message })
   })
   api.post('/ask', async (req, res) => {
     limit('ask:' + req.ip, 40)
     const question = field(req.body?.question, 220),
-      balls = store.round()
+      balls = req.match.round()
     res.json({ ...(await ai.ask(question, balls)), seq: balls.at(-1).seq })
   })
   const admin = (req, res, next) => {
     if (req.user.role !== 'admin') fail(403, 'Administrator access required.')
     next()
   }
+  app.post('/api/matches', user, admin, (req, res) => {
+    const match = store.create(req.body?.teams)
+    dispatch(match, match.last())
+    res.status(201).json({ match: summary(match) })
+  })
   api.get('/admin', user, admin, (req, res) => {
     res.json({
-      ...store.activity(),
-      ...io.status(),
+      ...req.match.activity(),
+      ...io.status(req.match.id),
       ai: ai.status(),
       intervalMs: env.PAUSE === '1' ? null : interval,
     })
   })
   api.post('/simulate', user, admin, (req, res) => {
-    res.json({ ball: step(true) })
+    res.json({ ball: step(true, undefined, req.match) })
   })
   app.get('/admin', (req, res) => res.sendFile('index.html', { root: 'dist' }))
   app.use(express.static('dist'))
@@ -123,7 +143,9 @@ export async function createApp(env = process.env) {
     env.PAUSE !== '1' &&
     setInterval(() => {
       try {
-        step()
+        for (const match of store.list()) {
+          if (Date.now() - match.last().time >= interval) step(false, undefined, match)
+        }
       } catch (e) {
         console.error(e)
       }
