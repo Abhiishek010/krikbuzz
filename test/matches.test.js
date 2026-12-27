@@ -9,6 +9,21 @@ import { createApp } from '../server/app.js'
 import { openStore } from '../server/store.js'
 import { deliver, fixtures } from '../game.js'
 import { refusal, answers } from '../server/facts.js'
+import { databasePath } from '../server/database-path.js'
+
+test('Railway DB_PATH strips pasted whitespace and reopens the same database', async () => {
+  assert.equal(databasePath({ DB_PATH: '\t/app/data/live.sqlite' }), '/app/data/live.sqlite')
+  assert.equal(databasePath({ DB_PATH: '  ' }), 'data/live.sqlite')
+  assert.equal(databasePath({ DB_PATH: ':memory:' }), ':memory:')
+  assert.throws(() => databasePath({ DB_PATH: '/app/\tdata/live.sqlite' }), /DB_PATH/)
+  const path = 'tmp/' + randomUUID() + '/match data/live.sqlite'
+  const app = await createApp({ DB_PATH: '\t' + path + ' \r\n', PAUSE: '1', AI_OFF: '1' })
+  const ball = app.store.tick(true, 4)
+  app.close()
+  const reopened = openStore(path)
+  assert.deepEqual(reopened.last(), ball)
+  reopened.db.close()
+})
 
 test('SQLite creates nested parents, reopens saved data and rejects a directory as DB_PATH', () => {
   const dir = 'tmp/' + randomUUID() + '/data'

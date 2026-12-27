@@ -1,11 +1,12 @@
 import { lstatSync, lchownSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { databasePath } from './database-path.js'
 
 // Railway mounts the volume after the image is built. Only manage the dedicated
 // data directory and this database's files, never an arbitrary configured path.
 if (process.getuid() === 0) {
   const dir = '/app/data'
-  const database = resolve(process.env.DB_PATH || 'data/live.sqlite')
+  const database = resolve(databasePath(process.env))
   const { uid, gid } = lstatSync('/home/node')
   if (!uid || !gid) throw Error('Expected an unprivileged node account')
   if (!lstatSync(dir).isDirectory()) throw Error('Expected a directory at /app/data')

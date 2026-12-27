@@ -6,9 +6,10 @@ import { intelligence } from './ai.js'
 import { notifications } from './push.js'
 import { hub, cursor } from './hub.js'
 import { market } from '../game.js'
+import { databasePath } from './database-path.js'
 
 export async function createApp(env = process.env) {
-  const store = openStore(env.DB_PATH || 'data/live.sqlite')
+  const store = openStore(databasePath(env))
   const app = express(),
     server = createServer(app)
   app.disable('x-powered-by')
