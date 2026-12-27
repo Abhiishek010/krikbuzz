@@ -33,9 +33,11 @@ test('team bowling, over checkpoints and chase questions use the right innings',
     assert.equal(ask('What was the score after 21 overs?'), undefined)
   }
 })
-const hosted = () => intelligence({ AI_URL: 'https://mock.invalid', AI_KEY: 'test', AI_MODEL: 'fake' })
+const hosted = (now) =>
+  intelligence({ AI_URL: 'https://mock.invalid', AI_KEY: 'test', AI_MODEL: 'fake' }, now)
 test('hosted commentary shares styles only and never leaks names or figures across fixtures', async (t) => {
-  const ai = hosted()
+  let time = 0
+  const ai = hosted(() => time)
   const fetch = t.mock.method(globalThis, 'fetch', async (url, opts) => {
     const prompt = JSON.parse(opts.body).messages[0].content
     const content = prompt.split('Reply only: ')[1].split(' or ')[0]
@@ -43,6 +45,7 @@ test('hosted commentary shares styles only and never leaks names or figures acro
   })
   const outcomes = [0, 1, 2, 3, 4, 6, 'Wd', 'Nb', 'W']
   for (let i = 0; i < 25; i++) {
+    time += 10000
     const balls = fixtures.map((f) => deliver(null, outcomes[i % 9], Date.now(), f))
     const results = await Promise.all(balls.map((b) => ai.describe(b)))
     results.forEach((result, j) => {
@@ -56,7 +59,8 @@ test('hosted commentary shares styles only and never leaks names or figures acro
   assert.equal(fetch.mock.callCount(), 10)
 })
 test('invalid provider output never becomes commentary and 429 backs off', async (t) => {
-  const ai = hosted()
+  let time = 0
+  const ai = hosted(() => time)
   let requests = 0
   t.mock.method(globalThis, 'fetch', async () =>
     ++requests === 1
@@ -66,10 +70,45 @@ test('invalid provider output never becomes commentary and 429 backs off', async
   const ball = deliver(null, 1)
   for (let i = 0; i < 3; i++) assert.deepEqual(await ai.describe(ball), {})
   assert.equal(requests, 1)
+  time += 10000
   assert.deepEqual(await ai.describe(deliver(null, 4)), {})
   assert.deepEqual(await ai.describe(deliver(null, 6)), {})
   assert.equal(requests, 2)
   assert.equal(ai.metrics().limited, 1)
   assert.ok(ai.metrics().backoffSeconds > 0)
   assert.equal((await ai.ask('What is the score?', [ball])).source, 'scorecard')
+})
+
+test('a burst shares a budget, honors Retry-After and recovers without mixing facts', async (t) => {
+  let time = 0
+  const ai = hosted(() => time)
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (time === 0)
+      return Response.json(
+        { error: { message: 'Limit reached on tokens per day (TPD) for org private' } },
+        { status: 429, headers: { 'retry-after': '90' } },
+      )
+    const content = JSON.parse(opts.body).messages[0].content.split('Reply only: ')[1].split(' or ')[0]
+    return Response.json({ choices: [{ message: { content } }] })
+  })
+  const burst = () => Promise.all([0, 1, 4, 6].map((n) => ai.describe(deliver(null, n))))
+  await burst()
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(ai.metrics().limitType, 'tokens per day')
+  assert.equal(ai.metrics().backoffSeconds, 90)
+  time = 89999
+  await burst()
+  assert.equal(fetch.mock.callCount(), 1)
+  time = 90000
+  await burst()
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.equal(ai.metrics().lastError, null)
+  assert.equal((await ai.ask('What is the score?', [deliver(null, 1)])).source, 'model')
+  time += 1800001
+  fetch.mock.mockImplementation(async () => new Response('', { status: 429 }))
+  assert.equal((await ai.describe(deliver(null, 0))).aiSource, 'cached-style')
+  assert.equal(ai.metrics().backoffSeconds, 15)
+  time += 15000
+  await burst()
+  assert.equal(ai.metrics().backoffSeconds, 30)
 })

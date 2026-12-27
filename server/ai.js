@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { Worker } from 'node:worker_threads'
 import { abusive, answers, lines, refusal } from './facts.js'
 
-export function intelligence(env = process.env) {
+export function intelligence(env = process.env, now = Date.now) {
   const path = env.MODEL_PATH || 'data/qwen2.5-0.5b-instruct-q4_k_m.gguf'
   let worker,
     ready = false,
@@ -11,7 +11,12 @@ export function intelligence(env = process.env) {
   const plans = new Map()
   const pending = new Map()
   let retryAt = 0,
+    nextBackground = 0,
+    streak = 0,
+    inFlight = 0,
     lastWarning = 0
+  // One budget shared across all fixtures on this hub. Never queue deliveries.
+  const backgroundGap = Math.ceil(60000 / Math.min(60, Math.max(1, Number(env.AI_BACKGROUND_RPM) || 6)))
   const stats = { requests: 0, succeeded: 0, cacheHits: 0, limited: 0, failures: 0, lastError: null }
   function failed(reason) {
     stats.failures++
@@ -35,12 +40,17 @@ export function intelligence(env = process.env) {
       } else jobs.get(id)?.(result)
     })
   }
-  async function generate(instruction, options, creative = false) {
+  async function generate(instruction, options, creative = false, background = false) {
     if (!ready || jobs.size >= 8) return
     const prompt = instruction + '\nReply only: ' + options.join(' or ')
     let result
     if (env.AI_URL) {
-      if (Date.now() < retryAt) return
+      if (now() < retryAt || inFlight >= 2) return
+      if (background) {
+        if (inFlight || now() < nextBackground) return
+        nextBackground = now() + backgroundGap
+      }
+      inFlight++
       stats.requests++
       try {
         const response = await fetch(env.AI_URL, {
@@ -57,8 +67,27 @@ export function intelligence(env = process.env) {
         if (!response.ok) {
           if (response.status === 429) {
             stats.limited++
-            const delay = Number(response.headers.get('retry-after')) || 10
-            retryAt = Math.max(retryAt, Date.now() + Math.max(1, delay) * 1000)
+            const retry = response.headers.get('retry-after')
+            const wait = Number.isFinite(Number(retry))
+              ? Number(retry) * 1000
+              : Date.parse(retry) - now()
+            const delay = Math.max(wait || 0, Math.min(300000, 15000 * 2 ** Math.min(streak++, 5)))
+            retryAt = Math.max(retryAt, now() + delay)
+            // Expose only the quota category. Provider messages may contain account data.
+            const body = await response.json().catch(() => null)
+            const message = String(body?.error?.message || '')
+            const category = message.match(
+              /\b(?:requests|tokens) per (?:minute|day)\b|\b(?:RPM|RPD|TPM|TPD)\b/i,
+            )?.[0]
+            stats.limitType =
+              category ||
+              (response.headers.get('x-ratelimit-remaining-requests') === '0'
+                ? 'Requests/day'
+                : response.headers.get('x-ratelimit-remaining-tokens') === '0'
+                  ? 'Tokens/minute'
+                  : 'Provider quota')
+            failed('HTTP 429')
+            return
           }
           await response.body?.cancel()
           failed('HTTP ' + response.status)
@@ -70,9 +99,16 @@ export function intelligence(env = process.env) {
           return
         }
         stats.succeeded++
+        if (now() >= retryAt) {
+          streak = 0
+          stats.lastError = null
+          stats.limitType = null
+        }
       } catch (e) {
         failed(e.name === 'TimeoutError' ? 'Timeout' : 'Provider request failed')
         return
+      } finally {
+        inFlight--
       }
     } else {
       const id = ++serial
@@ -105,8 +141,7 @@ export function intelligence(env = process.env) {
   async function hostedStyle(ball, labels) {
     const key = String(ball.outcome) + '/' + labels.length
     const cached = plans.get(key)
-    if (cached && cached.until > Date.now()) {
-      if (!cached.order) return {}
+    if (cached && cached.until > now()) {
       stats.cacheHits++
       return { label: cached.order[ball.seq % labels.length], aiSource: 'cached-style' }
     }
@@ -124,17 +159,21 @@ export function intelligence(env = process.env) {
           '. Choose one ordering, most suitable first.',
         orders,
         true,
+        true,
       )
         .then((order) => {
-          // A bad key or malformed reply must not trigger a new call on every delivery.
-          plans.set(key, { order, until: Date.now() + (order ? 1800000 : 15000) })
+          if (order) plans.set(key, { order, until: now() + 1800000 })
           return order
         })
         .finally(() => pending.delete(key))
       pending.set(key, request)
     }
     const order = await pending.get(key)
-    if (!order) return {}
+    if (!order) {
+      if (!cached) return {}
+      stats.cacheHits++
+      return { label: cached.order[ball.seq % labels.length], aiSource: 'cached-style' }
+    }
     if (shared) stats.cacheHits++
     return {
       label: order[ball.seq % labels.length],
@@ -144,7 +183,7 @@ export function intelligence(env = process.env) {
   return {
     metrics: () => ({
       ...stats,
-      backoffSeconds: Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)),
+      backoffSeconds: Math.max(0, Math.ceil((retryAt - now()) / 1000)),
     }),
     status: () => (ready ? (worker ? 'local' : 'hosted') : 'fallback'),
     close: () => worker?.terminate(),
@@ -203,6 +242,7 @@ export function intelligence(env = process.env) {
         const choice = await generate(
           'Pick the key highlight. A ' + h[0] + ' B ' + h[1] + ' C ' + h[2],
           ['A', 'B', 'C'],
+          true,
           true,
         )
         const lead = h[['A', 'B', 'C'].indexOf(choice)]

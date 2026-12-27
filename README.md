@@ -40,6 +40,7 @@ Copy `.env.example` to `.env` for optional overrides. Never commit the file.
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Bootstrap a new admin before first login with an unused email and a password of at least 12 characters. Existing accounts are never promoted or reset on startup. |
 | `DB_PATH`, `PORT`, `HOST` | Defaults are `data/live.sqlite`, 3000 and loopback. Set `HOST=0.0.0.0` behind a production proxy. |
 | `MODEL_PATH` | Local model file. Default comes from `npm run model`. |
+| `AI_BACKGROUND_RPM` | Maximum paced commentary and summary requests per minute per process (default 6, range 1–60). Interactive chat and questions share the provider quota but can run between background calls. |
 | `AI_URL`, `AI_MODEL`, `AI_KEY` | Optional OpenAI-compatible full chat completions endpoint, model ID and key. Takes precedence over local inference. Only enable if permitted to send questions, chat text and match facts to that provider. |
 | `REDIS_URL` | Optional dedicated Redis broker for multiple processes sharing the same SQLite file on one machine. |
 | `VAPID_SUBJECT` | Set a real contact mailto URI before enabling production push. |
@@ -81,6 +82,8 @@ All JSON requests use `Content-Type: application/json`. Authenticated requests i
 Over 1 ball 1 is displayed as 0.1. Wides and no-balls cost a single extra without advancing the legal count. A wicket is a legal dismissal in this simplified simulator. There are no byes, free hits, combined no-ball and bat runs, or run-outs. A chase ends on the winning run. The simulator ends each innings at 120 legal balls or 10 wickets if still in progress.
 
 ## Verification
+
+If the provider sends HTTP 429, check the admin panel for the quota category and cooldown. The app waits at least the provider's requested delay, increasing its own delay on repeated throttling. The next eligible request tests recovery. Previously approved style orders remain usable during cooldown. New outcomes may use deterministic lines. The rate-limit count is cumulative since startup. Check the provider dashboard for organization-wide daily limits before adding more hubs.
 
 The web client adds `&directory=1` to the match WebSocket. This adds a compact match list to `ready` and enables batched `scores` frames. Only `ball` frames advance the selected fixture’s cursor. The load test uses the same option. Set `MATCH_ID` to test any fixture, with `demo` as the default.
 

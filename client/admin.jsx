@@ -165,6 +165,12 @@ function AdminMatch({ metrics, unavailable, denied }) {
                     <dt>Rate limits · hub</dt>
                     <dd>{metrics.aiMetrics.limited}</dd>
                   </div>
+                  {metrics.aiMetrics.backoffSeconds > 0 && (
+                    <div role="status">
+                      <dt>{metrics.aiMetrics.limitType || 'Provider quota'}</dt>
+                      <dd>Retry in {metrics.aiMetrics.backoffSeconds}s</dd>
+                    </div>
+                  )}
                   {metrics.aiMetrics.lastError && (
                     <div>
                       <dt>Last AI error</dt>
