@@ -9,7 +9,7 @@ A phone-first cricket match centre with four simultaneous simulated T20 fixtures
 | England vs South Africa | `eng-sa` | [London](http://127.0.0.1:3000/?match=eng-sa) |
 | Sri Lanka vs Bangladesh | `sl-ban` | [Colombo](http://127.0.0.1:3000/?match=sl-ban) |
 
-[Judging walkthrough](docs/walkthrough.md) · [Artwork and prompts](docs/artwork.md)
+[Architecture](ARCHITECTURE.md) · [Judging walkthrough](docs/walkthrough.md) · [Artwork and prompts](docs/artwork.md)
 
 ## Run locally
 
