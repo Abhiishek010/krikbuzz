@@ -102,6 +102,8 @@ For an authorized deployed endpoint use its HTTPS origin. The test checks contin
 
 ## Deployment
 
+The Docker startup command is `node server/container.js`. Leave the Railway start command override empty to use it. The initializer runs after mounting the volume. When started as root it adjusts ownership only for the standard SQLite path and its sidecar files under `/app/data`, then drops privileges before loading the server. A custom database path needs its own writable parent. Never mount a directory at `/app/data/live.sqlite`.
+
 For Railway, back up any current SQLite data before changing mounts. Attach a writable persistent volume to the application at `/app/data` and set `DB_PATH=/app/data/live.sqlite`. A new empty mount does not migrate old records. Check your volume permissions if deploying the Docker image as the `node` user.
 
 To check that a database survives a deployment, run the first command before a restart and the second after it on the same computer, replacing the URL. Keep the baseline in the ignored `tmp` directory until the check completes.

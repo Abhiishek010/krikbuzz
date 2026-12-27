@@ -1,4 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync, statSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { bucket, deliver, market, points, teams, fixtures } from '../game.js'
 import { lines, highlights } from './facts.js'
 
@@ -7,7 +9,20 @@ export const fail = (status, message) => {
   throw Object.assign(new Error(message), { status })
 }
 export function openStore(path) {
-  const db = new DatabaseSync(path)
+  let db
+  try {
+    if (path !== ':memory:') {
+      mkdirSync(dirname(path), { recursive: true })
+      if (statSync(path, { throwIfNoEntry: false })?.isDirectory())
+        throw Error('DB_PATH points to a directory. Use a filename such as /app/data/live.sqlite.')
+    }
+    db = new DatabaseSync(path)
+  } catch (cause) {
+    throw Error(
+      'SQLite startup failed. Check DB_PATH and write permissions on the database and its parent directory.',
+      { cause },
+    )
+  }
   db.exec(`
     PRAGMA busy_timeout=3000;
     PRAGMA journal_mode=WAL;

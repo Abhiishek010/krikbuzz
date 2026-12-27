@@ -10,6 +10,21 @@ import { openStore } from '../server/store.js'
 import { deliver, fixtures } from '../game.js'
 import { refusal, answers } from '../server/facts.js'
 
+test('SQLite creates nested parents, reopens saved data and rejects a directory as DB_PATH', () => {
+  const dir = 'tmp/' + randomUUID() + '/data'
+  const path = dir + '/live.sqlite'
+  const first = openStore(path)
+  const ball = first.tick(true, 4)
+  first.db.close()
+  const reopened = openStore(path)
+  assert.deepEqual(reopened.last(), ball)
+  reopened.db.close()
+  assert.throws(
+    () => openStore(dir),
+    (error) => /DB_PATH points to a directory/.test(error.cause.message),
+  )
+})
+
 test('legacy demo records survive upgrade, new fixtures survive restart', () => {
   mkdirSync('tmp', { recursive: true })
   const path = 'tmp/' + randomUUID() + '.sqlite'
