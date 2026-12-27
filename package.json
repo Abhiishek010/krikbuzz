@@ -10,6 +10,7 @@
     "build": "node build.js",
     "model": "node server/download.js",
     "check:ai": "node test/model.js",
+    "check:volume": "node test/volume.js",
     "test:cluster": "node test/cluster.js",
     "dev": "npm run build && npm start",
     "start": "node --env-file-if-exists=.env server/index.js",

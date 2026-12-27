@@ -125,6 +125,7 @@ export async function createApp(env = process.env) {
     res.json({
       ...req.match.activity(),
       ...io.status(req.match.id),
+      aiMetrics:ai.metrics(),
       ai: ai.status(),
       intervalMs: env.PAUSE === '1' ? null : interval,
     })

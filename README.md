@@ -102,6 +102,19 @@ For an authorized deployed endpoint use its HTTPS origin. The test checks contin
 
 ## Deployment
 
+For Railway, back up any current SQLite data before changing mounts. Attach a writable persistent volume to the application at `/app/data` and set `DB_PATH=/app/data/live.sqlite`. A new empty mount does not migrate old records. Check your volume permissions if deploying the Docker image as the `node` user.
+
+To check that a database survives a deployment, run the first command before a restart and the second after it on the same computer, replacing the URL. Keep the baseline in the ignored `tmp` directory until the check completes.
+
+```sh
+npm run check:volume -- record https://your-app.example
+npm run check:volume -- verify https://your-app.example
+```
+
+The check compares the SQLite-backed public push key fingerprint and the demo sequence. An intentional key rotation also changes the fingerprint. This is a continuity check, not a backup.
+
+Hosted commentary caches a model-selected style order per outcome for 30 minutes per server. Each delivery renders its own player names and facts. The `aiSource` field distinguishes local inference, newly selected hosted styles, shared requests and cached styles. Admin metrics show provider calls, style reuse and rate limits since startup. Questions and chat bypass the style cache. During provider backoff the app can use scorecard answers, rule-based moderation and deterministic commentary.
+
 Use an always-running Node service or the included Dockerfile, with WebSocket upgrades on `/ws`, HTTPS, a persistent writable `/app/data` volume and a health check on `/api/health`. The model must be present in that volume or configured through the hosted adapter. The application needs a long-lived process for simulation. Sleeping services interrupt the match.
 
 For a local two-hub deployment with Docker Compose, use available ports 3000 and 3001. Both services mount a shared named volume.

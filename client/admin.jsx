@@ -149,6 +149,30 @@ function AdminMatch({ metrics, unavailable, denied }) {
                 </dt>
                 <dd>{modelNames[metrics.ai]}</dd>
               </div>
+              {metrics.ai === 'hosted' && metrics.aiMetrics && (
+                <>
+                  <div>
+                    <dt>AI requests succeeded · hub</dt>
+                    <dd>
+                      {metrics.aiMetrics.succeeded}/{metrics.aiMetrics.requests}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Reused AI styles · hub</dt>
+                    <dd>{metrics.aiMetrics.cacheHits}</dd>
+                  </div>
+                  <div>
+                    <dt>Rate limits · hub</dt>
+                    <dd>{metrics.aiMetrics.limited}</dd>
+                  </div>
+                  {metrics.aiMetrics.lastError && (
+                    <div>
+                      <dt>Last AI error</dt>
+                      <dd>{metrics.aiMetrics.lastError}</dd>
+                    </div>
+                  )}
+                </>
+              )}
               <div>
                 <dt>
                   <Server />

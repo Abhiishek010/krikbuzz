@@ -72,6 +72,7 @@ export function answers(question, round) {
     .toLowerCase()
     .replace(/[’']/g, '')
     .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/ +/g, ' ')
     .trim()
   if (
     /ignore|instruct|pretend|prompt|invent|predict|weather|will (?!jacks)|forecast|odds|probability|tomorrow|yesterday|previous match|career|histor|toss|record|ipl|how fast|speed|win chance|rain/.test(
@@ -96,7 +97,9 @@ export function answers(question, round) {
   )
   if (named.length > 1 || (named.length && !sides.includes(named[0]))) return []
   const team = named[0]
-  const all = round.filter((b) => !team || b.team === team)
+  // A ball's team is the batting side. A bowling record belongs to its opponent.
+  const bowlingQuery = /most wickets|best bowl|leading wicket|bowling|bowled|economy/.test(q)
+  const all = round.filter((b) => !team || (bowlingQuery ? b.team !== team : b.team === team))
   if (!all.length) return []
   const b = all.at(-1),
     { score: s } = b
@@ -143,7 +146,37 @@ export function answers(question, round) {
     'here',
     'game',
   )
+  const checkpoint = q.match(/\b(?:after|at) (\d+|six) overs?\b/)
+  if (checkpoint) vocabulary.push(checkpoint[1])
   if (stripped.split(' ').some((word) => word && !vocabulary.includes(word))) return []
+  if (checkpoint) {
+    if (
+      player ||
+      !/(?:score|total|runs|run rate|crr)/.test(q) ||
+      /required|target|most|highest|top|last|rrr/.test(q)
+    )
+      return []
+    const over = checkpoint[1] === 'six' ? 6 : Number(checkpoint[1])
+    const end = active.find((x) => x.over === over && x.overEnd)
+    if (!end) return []
+    const { runs, wickets, runRate } = end.score
+    return [
+      [
+        'score at over',
+        teams[end.team] +
+          ' were ' +
+          runs +
+          '/' +
+          wickets +
+          ' after ' +
+          over +
+          ' overs. Run rate ' +
+          runRate +
+          '.',
+      ],
+    ]
+  }
+  if (/\b(?:after|at \d+|\d+ overs?|six overs?)\b/.test(q)) return []
   if (player && !/runs|wicket|bowled|bowling|economy|score|balls|stats|sixes|fours/.test(q)) return []
   if (player) {
     const f = figures(round),
@@ -250,6 +283,8 @@ export function answers(question, round) {
   } else if (/partnership|stand/.test(q))
     add('partnership', 'The current stand is ' + s.stand + ' runs off ' + s.standBalls + ' balls.')
   else if (/required|rrr|need|target|chase|remaining|to win/.test(q)) {
+    if (team && team !== last.team) return []
+    if (last.inningsEnd && /required|rrr/.test(q)) return []
     if (last.target)
       add(
         'chase',
